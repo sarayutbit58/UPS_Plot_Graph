@@ -1,5 +1,7 @@
 # UPS Picker — เครื่องคำนวณเลือก UPS
 
+2026-12-22 · Proposed changes for incomplete UPS specifications — [requirements](docs/superpowers/specs/2026-12-22-ups-evidence-aware-search.md) and [implementation plan](docs/superpowers/plans/2026-12-22-ups-evidence-aware-search.md). Planning only.
+
 A Thai-language tool for sizing and selecting UPS (Uninterruptible Power Supply) units. It combines a static web calculator frontend with a Python database and decision-engine layer that handles product-catalog ETL, deduplication, validation, and recommendation/allocation/optimization solvers.
 
 ## Project Structure
