@@ -253,6 +253,149 @@ class PublisherConcurrencyTests(unittest.TestCase):
                 self.assertEqual(before, digest(remote.connection))
                 self.assertEqual(0, remote.pipeline_calls)
 
+    def test_ordinary_refresh_cannot_remove_legacy_bundle_quarantine(self):
+        expected = Path(self.temp.name) / 'quarantined.sqlite3'
+        candidate = Path(self.temp.name) / 'released.sqlite3'
+        write_catalog(expected)
+        write_catalog(candidate)
+        with closing(sqlite3.connect(expected)) as connection, connection:
+            model = json.loads(connection.execute(
+                'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+            model['bundle_identity_unverified'] = True
+            model['warnings'] = ['Combined a model-only catalogue row with its exact manufacturer-SKU row']
+            connection.execute('UPDATE published_models SET model_json=? WHERE product_id=1',
+                               (json.dumps(model),))
+        bind_export_to_source(candidate, expected)
+        remote = SqliteRemote()
+        self.addCleanup(remote.close)
+        remote.seed(expected)
+        before = digest(remote.connection)
+        with self.assertRaises(ValueError):
+            publish_turso.publish(candidate, remote, expected_snapshot_path=expected)
+        self.assertEqual(before, digest(remote.connection))
+        self.assertEqual(0, remote.pipeline_calls)
+
+    def test_ordinary_refresh_cannot_clone_quarantined_identity_or_sources(self):
+        expected = Path(self.temp.name) / 'quarantined-source.sqlite3'
+        write_catalog(expected)
+        with closing(sqlite3.connect(expected)) as connection, connection:
+            model = json.loads(connection.execute(
+                'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+            model['bundle_identity_unverified'] = True
+            model['evidence'] = [{'sourceId': 'b' * 24}]
+            model['prices'][0]['source'] = {'sourceId': 'a' * 24}
+            connection.execute('UPDATE published_models SET model_json=? WHERE product_id=1',
+                               (json.dumps(model),))
+        for clone_source in ('same-identity', 'same-price-source', 'same-evidence-source',
+                             'uppercase-price-source', 'spaced-price-source', 'opaque-evidence-source'):
+            with self.subTest(clone_source=clone_source):
+                candidate = Path(self.temp.name) / f'clone-{clone_source}.sqlite3'
+                with closing(sqlite3.connect(expected)) as source, closing(sqlite3.connect(candidate)) as target:
+                    source.backup(target)
+                with closing(sqlite3.connect(candidate)) as connection, connection:
+                    old = json.loads(connection.execute(
+                        'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+                    clone = {**old, 'id': 3, 'bundle_identity_unverified': False, 'warnings': []}
+                    if clone_source != 'same-identity':
+                        clone.update(model='New model', sku='New SKU')
+                    if clone_source in ('same-price-source', 'uppercase-price-source', 'spaced-price-source'):
+                        clone['evidence'] = []
+                    if clone_source in ('same-evidence-source', 'opaque-evidence-source'):
+                        clone['prices'] = []
+                    if clone_source == 'uppercase-price-source':
+                        clone['prices'][0]['source'] = {'sourceId': 'A' * 24}
+                    if clone_source == 'spaced-price-source':
+                        clone['prices'][0]['source'] = {'sourceId': '  ' + 'a' * 24 + '  '}
+                    if clone_source == 'opaque-evidence-source':
+                        clone['evidence'] = [{'path': 'source:' + 'b' * 24}]
+                    if clone_source == 'same-identity':
+                        clone['prices'], clone['evidence'] = [], []
+                    connection.execute('INSERT INTO published_models VALUES(?,?,?,?,?,?,?,?)',
+                        (3, clone['manufacturer'], clone['model'], clone['sku'],
+                         clone['rating_w'], clone['rating_va'], clone['outlet_count'], json.dumps(clone)))
+                    connection.execute("UPDATE catalog_meta SET value='3' WHERE key='model_count'")
+                bind_export_to_source(candidate, expected)
+                remote = SqliteRemote()
+                self.addCleanup(remote.close)
+                remote.seed(expected)
+                before = digest(remote.connection)
+                with self.assertRaises(ValueError):
+                    publish_turso.publish(candidate, remote, expected_snapshot_path=expected)
+                self.assertEqual(before, digest(remote.connection))
+                self.assertEqual(0, remote.pipeline_calls)
+
+    def test_quarantine_normalizes_windows_paths_and_allows_distinct_pdf_pages(self):
+        for reference in ('windows-path', 'pdf-page'):
+            with self.subTest(reference=reference):
+                expected = Path(self.temp.name) / f'old-{reference}.sqlite3'
+                candidate = Path(self.temp.name) / f'new-{reference}.sqlite3'
+                write_catalog(expected)
+                with closing(sqlite3.connect(expected)) as connection, connection:
+                    old = json.loads(connection.execute(
+                        'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+                    old['bundle_identity_unverified'] = True
+                    old['evidence'] = ([{'path': 'C:/synthetic/source.xlsx', 'locator': 'sheet:UPS;row:1'}]
+                                       if reference == 'windows-path' else [])
+                    old['prices'][0]['source'] = ({'url': 'https://vendor.example/prices.pdf', 'page': 1}
+                                                   if reference == 'pdf-page' else {'sourceId': 'a' * 24})
+                    connection.execute('UPDATE published_models SET model_json=? WHERE product_id=1',
+                                       (json.dumps(old),))
+                with closing(sqlite3.connect(expected)) as source, closing(sqlite3.connect(candidate)) as target:
+                    source.backup(target)
+                with closing(sqlite3.connect(candidate)) as connection, connection:
+                    item = {**old, 'id': 3, 'sku': 'SKU-3', 'model': 'Model-3',
+                            'bundle_identity_unverified': False, 'warnings': []}
+                    if reference == 'windows-path':
+                        item['prices'] = []
+                        item['evidence'] = [{'path': 'c:\\synthetic\\source.xlsx', 'locator': 'sheet:UPS;row:1'}]
+                    else:
+                        item['evidence'] = []
+                        item['prices'] = [{'amount': '100', 'source': {'url': 'https://vendor.example/prices.pdf', 'page': 9}}]
+                    connection.execute('INSERT INTO published_models VALUES(?,?,?,?,?,?,?,?)',
+                        (3, item['manufacturer'], item['model'], item['sku'],
+                         item['rating_w'], item['rating_va'], item['outlet_count'], json.dumps(item)))
+                    connection.execute("UPDATE catalog_meta SET value='3' WHERE key='model_count'")
+                bind_export_to_source(candidate, expected)
+                remote = SqliteRemote()
+                self.addCleanup(remote.close)
+                remote.seed(expected)
+                if reference == 'windows-path':
+                    with self.assertRaises(ValueError):
+                        publish_turso.publish(candidate, remote, expected_snapshot_path=expected)
+                    self.assertEqual(0, remote.pipeline_calls)
+                else:
+                    publish_turso.publish(candidate, remote, expected_snapshot_path=expected)
+                    assert_export_was_published(self, candidate, remote)
+
+    def test_distinct_sku_with_shared_generic_model_and_independent_source_can_be_added(self):
+        expected = Path(self.temp.name) / 'quarantined-generic.sqlite3'
+        candidate = Path(self.temp.name) / 'independent-sku.sqlite3'
+        write_catalog(expected)
+        with closing(sqlite3.connect(expected)) as connection, connection:
+            model = json.loads(connection.execute(
+                'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+            model['bundle_identity_unverified'] = True
+            model['evidence'] = [{'sourceId': 'a' * 24}]
+            connection.execute('UPDATE published_models SET model_json=? WHERE product_id=1',
+                               (json.dumps(model),))
+        with closing(sqlite3.connect(expected)) as source, closing(sqlite3.connect(candidate)) as target:
+            source.backup(target)
+        with closing(sqlite3.connect(candidate)) as connection, connection:
+            item = json.loads(connection.execute(
+                'SELECT model_json FROM published_models WHERE product_id=1').fetchone()[0])
+            item.update(id=3, sku='SKU-3', bundle_identity_unverified=False,
+                        evidence=[{'sourceId': 'b' * 24}], prices=[])
+            connection.execute('INSERT INTO published_models VALUES(?,?,?,?,?,?,?,?)',
+                (3, item['manufacturer'], item['model'], item['sku'],
+                 item['rating_w'], item['rating_va'], item['outlet_count'], json.dumps(item)))
+            connection.execute("UPDATE catalog_meta SET value='3' WHERE key='model_count'")
+        bind_export_to_source(candidate, expected)
+        remote = SqliteRemote()
+        self.addCleanup(remote.close)
+        remote.seed(expected)
+        publish_turso.publish(candidate, remote, expected_snapshot_path=expected)
+        assert_export_was_published(self, candidate, remote)
+
     def test_invalid_expansion_count_is_rejected_before_publish(self):
         self.remote.seed(self.expected)
         before = digest(self.remote.connection)

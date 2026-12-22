@@ -21,9 +21,11 @@ import sys
 try:
     from .published_catalog import SCHEMA, FORMAT, SUPPORTED_FORMATS
     from .turso_store import TursoStore, TursoError, _value, MAX_MODELS
+    from .verified_evidence import has_unverified_bundle
 except ImportError:
     from published_catalog import SCHEMA, FORMAT, SUPPORTED_FORMATS
     from turso_store import TursoStore, TursoError, _value, MAX_MODELS
+    from verified_evidence import has_unverified_bundle
 
 
 MAX_BATCH_BYTES = 8_000_000
@@ -113,11 +115,68 @@ def _catalog_model(row):
 def _preserve_existing_catalog(expected_models, staged_models):
     """An ordinary refresh may add models but cannot silently replace old facts."""
     staged_by_id = {row[0]: row for row in staged_models}
+    existing = {row[0]: _catalog_model(row) for row in expected_models}
+    quarantined = [model for model in existing.values() if has_unverified_bundle(model)]
+
+    def identity_conflicts(added, old):
+        def clean(value):
+            return value.strip().casefold() if isinstance(value, str) and value.strip() else None
+        added_skus = {clean(added.get(key)) for key in ('sku', 'manufacturer_sku')} - {None}
+        old_skus = {clean(old.get(key)) for key in ('sku', 'manufacturer_sku')} - {None}
+        added_model, old_model = clean(added.get('model')), clean(old.get('model'))
+        return bool(added_skus & old_skus or old_model in added_skus or added_model in old_skus
+                    or (not added_skus or not old_skus) and added_model and added_model == old_model)
+
+    def source_tokens(model):
+        sources = list(model.get('evidence') or [])
+        offers = list(model.get('prices') or [])
+        if model.get('estimated_cost') is not None:
+            offers.append(model['estimated_cost'])
+        sources.extend(offer.get('source') for offer in offers if isinstance(offer, dict))
+        result = set()
+        for source in sources:
+            if not isinstance(source, dict):
+                continue
+            source_id, path, locator = source.get('sourceId'), source.get('path'), source.get('locator')
+            url = source.get('url')
+            if isinstance(path, str):
+                path = path.strip().replace(chr(92), '/')
+            if isinstance(source_id, str) and source_id:
+                result.add(('id', source_id.strip().casefold()))
+            if isinstance(path, str) and path.casefold().startswith('source:'):
+                result.add(('opaque', path.casefold()))
+                opaque_id = path[len('source:'):].strip()
+                if re.fullmatch(r'[a-fA-F0-9]{24}', opaque_id):
+                    result.add(('id', opaque_id.casefold()))
+            if isinstance(path, str) and isinstance(locator, str) and path and locator:
+                result.add(('location', path.casefold(), locator.strip().casefold()))
+            if isinstance(url, str) and url:
+                page = source.get('page')
+                result.add(('url', url.strip().casefold(), page if type(page) is int and page > 0 else None))
+        return result
+
+    quarantined_sources = set().union(*(source_tokens(model) for model in quarantined))
+    for row in staged_models:
+        if row[0] in existing:
+            continue
+        added = _catalog_model(row)
+        brand = added.get('manufacturer')
+        tokens = source_tokens(added)
+        ambiguous_url = any(a[1] == b[1] and None in (a[2], b[2])
+                            for a in tokens if a[0] == 'url'
+                            for b in quarantined_sources if b[0] == 'url')
+        if (ambiguous_url or tokens & quarantined_sources or any(
+                isinstance(brand, str) and isinstance(old.get('manufacturer'), str)
+                and brand.strip().casefold() == old['manufacturer'].strip().casefold()
+                and identity_conflicts(added, old) for old in quarantined)):
+            raise ValueError('A catalog refresh cannot duplicate quarantined identities or source records')
     for before in expected_models:
         after = staged_by_id.get(before[0])
         if after is None or before[1:4] != after[1:4]:
             raise ValueError('A catalog refresh must retain existing model identities')
-        old_model, new_model = _catalog_model(before), _catalog_model(after)
+        old_model, new_model = existing[before[0]], _catalog_model(after)
+        if has_unverified_bundle(old_model) and not has_unverified_bundle(new_model):
+            raise ValueError('A catalog refresh cannot release a quarantined bundle')
         for key, default in (('prices', []), ('evidence', []), ('estimated_cost', None)):
             if old_model.get(key, default) != new_model.get(key, default):
                 raise ValueError('A catalog refresh must retain existing price and source evidence')

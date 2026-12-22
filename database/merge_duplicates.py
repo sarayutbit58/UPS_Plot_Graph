@@ -177,7 +177,9 @@ def render_markdown(output):
                   '| Source model | Canonical model | Manufacturer SKU | Rule score |',
                   '|---|---|---|---:|'])
     for item in merges:
-        lines.append(f"| {item['source_model'].replace('|', '\\|')} | {item['target_model'].replace('|', '\\|')} | {item['target_sku'] or '—'} | {item['rule_score']:.2f} |")
+        target_model = item['target_model'].replace('|', '\\|')
+        source_model = item['source_model'].replace('|', '\\|')
+        lines.append(f"| {source_model} | {target_model} | {item['target_sku'] or '—'} | {item['rule_score']:.2f} |")
     return '\n'.join(lines) + '\n'
 
 
