@@ -135,3 +135,5 @@ python -B -X utf8 -m unittest discover -s database/tests -p test_cloud_api.py
 ```
 
 The handler tests use synthetic data and loopback ports. `create_cloud_server(..., allow_insecure=True)` is an explicit development-only option restricted to loopback clients and loopback configured hostnames. Production startup does not enable it and binds `0.0.0.0` only for the hosted service.
+
+2026-12-22: Published four Schneider Thailand W verification references to ups-team. Read-back matched all 252 staged model records. Prices and VAT were unchanged. Five bundle holds remain.
