@@ -147,3 +147,6 @@ Schneider [tower manual](https://www.se.com/us/en/download/document/SPD_SU-UM-JP
 Three Thai product sheets (BVX900LI-MS, BVX1200LI-MS and BX950MI-MS, page 1) add two explicit W/time pairs each. Keep outlet status unresolved. The higher BX950MI-MS runtime point is 480 W even though rated power is 520 W.
 
 Staging passed 252-row preservation checks. Eight new SMT candidates passed individually at 200 W / 250 VA for 10 minutes and failed at 180 minutes. Coverage 8 to 16. Python 364 and Node 108 tests passed. Catalog groups similar names on each result page, retaining separate SKUs, prices and selection IDs. Counts remain per record.
+
+2026-12-22 Edge live check: 16 eligible, SMT1500IC at 200 W displayed 84 minutes and eight C13 backup sockets. BV800I-MST still displayed three separate cards in both tabs. Verify Render deploy before claiming UI grouping is live.
+Render was serving c13a99b. Manually deployed d958fc5 and verified Live in Edge. BV800I-MST collapsed two related listings and expanded to three cards. SMT1500IC showed the outlet settings warning and 84 minutes at 200 W. Restored zero load.
