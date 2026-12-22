@@ -718,6 +718,7 @@ test('preview fleet rejects duplicates, excludes price and never calls allocatio
         },
     });
     vm.runInContext(source, context);
+    assert.throws(() => context.addPreviewModel({...model, decision:'failed'}));
     context.addPreviewModel(model);
     assert.throws(() => context.addPreviewModel(model), /อยู่ในแผน/);
     assert.equal(JSON.stringify([...previewFleet.values()]).includes('price'), false);

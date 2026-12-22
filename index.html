@@ -1944,7 +1944,7 @@
         }
 
         function catalogSelectionChanged(renderCatalog = true) {
-            if (typeof clearPreviewFleet === 'function') clearPreviewFleet();
+
             const selected = catalogSelection.entries();
             const fixed = document.getElementById('allocationModeFixed')?.checked === true;
             document.getElementById('catalogSelectionSummary').textContent = selected.length
@@ -2067,6 +2067,7 @@
             }
             const id = model.productId;
             if (!Number.isSafeInteger(id) || id < 1) throw new Error('รหัสรุ่นไม่ถูกต้อง');
+            if (model.decision === 'failed' || model.failed?.length) throw new Error('รุ่นนี้ไม่ผ่านเงื่อนไข');
             if (previewFleet.has(id)) throw new Error('รุ่นนี้อยู่ในแผนเบื้องต้นแล้ว');
             const manufacturer = document.getElementById('catalogManufacturer').value;
             const budget = document.getElementById('catalogBudget').value.trim();
@@ -2190,7 +2191,7 @@
                         UPSOptimization.previewRow(model, UPSCatalog.fixedQuantity(quantity)));
                     const plan = UPSOptimization.preview(request.devices, fleet, 20);
                     status.textContent = plan.capacityEnough
-                        ? 'กำลังรวมพอเบื้องต้น · ยังไม่ได้ยืนยันการจัดสรร'
+                        ? 'กำลังรวมพอเบื้องต้น · ยังไม่ได้ยืนยันการจัดสรร ต้องตรวจการแบ่งอุปกรณ์ลงแต่ละเครื่อง'
                         : 'กำลังรวมไม่พอ';
                     return;
                 }

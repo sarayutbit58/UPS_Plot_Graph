@@ -153,7 +153,7 @@
     };
 
     function evidenceLabel(key) {
-        return Object.hasOwn(evidenceLabels, key) ? evidenceLabels[key] : String(key);
+        return Object.prototype.hasOwnProperty.call(evidenceLabels, key) ? evidenceLabels[key] : String(key);
     }
 
     function describeCheck(key, check, model) {
@@ -287,6 +287,7 @@
     }
 
     function canPreview(model) {
+        if (model.decision === 'failed' || model.failed?.length) return false;
         return Number.isSafeInteger(model.productId) && model.productId > 0
             && model.identityVerified === true && model.hasSourceConflicts === false
             && model.ratingsVerified?.watts === true && model.ratingsVerified?.va === true
@@ -330,6 +331,9 @@
         item.appendChild(label);
         if (!config) {
             item.appendChild(node('p', 'text-sm text-amber-800', 'ยังไม่มีข้อมูลชุดแบตเตอรี่และกราฟ Runtime ที่ยืนยันสำหรับจัดสรร'));
+            if (explore && Number.isFinite(watts) && watts > 0) {
+                item.appendChild(renderEstimate(model, {id:'manual',runtimeMinutes:null}, watts));
+            }
             return item;
         }
         const view = runtimeView(config.runtimeMinutes);
@@ -464,8 +468,8 @@
                     'นับช่องตามค่าเริ่มต้น ตรวจว่า Main และ Switched Outlet Group ไม่ได้ตั้งให้ปิดก่อนเวลาสำรองที่ต้องการ'));
             }
             const validGroups = groups.filter(group => group && Number.isSafeInteger(group.count)
-                && group.count >= 0 && Object.hasOwn(powerLabels, group.power)
-                && (group.type === null || Object.hasOwn(outletLabels, group.type)));
+                && group.count >= 0 && Object.prototype.hasOwnProperty.call(powerLabels, group.power)
+                && (group.type === null || Object.prototype.hasOwnProperty.call(outletLabels, group.type)));
             if (validGroups.length) {
                 const list = node('ul', 'mt-2 space-y-1 text-sm text-slate-600');
                 validGroups.forEach(group => {

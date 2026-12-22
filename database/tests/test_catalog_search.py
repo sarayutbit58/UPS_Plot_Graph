@@ -157,13 +157,19 @@ class CatalogSearchTests(unittest.TestCase):
         self.assertIn('capacityVa', model['missing'])
         self.assertEqual(0, revealed['coverage']['explore']['hiddenRequired'])
 
+    def test_required_unknown_plugs_and_load(self):
+        for extra in ({'plugDemand':{}},{'plugDemand':{'IEC_C14':1}},{'requiredVa':0,'plugDemand':{'IEC_C14':2}}):
+            r=self.search(mode='explore',query='UPS-1',policy={'connectors':'required'},**extra)
+            self.assertEqual(0,r['total'])
+            self.assertEqual(1,r['coverage']['explore']['hiddenRequired'])
+
     def test_explore_missing_load_is_never_verified(self):
         for watts, va, missing in ((0, 0, ['capacityWatts', 'capacityVa']),
                                    (0, 500, ['capacityWatts']),
                                    (400, 0, ['capacityVa'])):
             with self.subTest(watts=watts, va=va):
                 result = self.search(mode='explore', query='UPS-1', requiredWatts=watts,
-                                     requiredVa=va, runtimeRequirementMinutes=0)
+                                     requiredVa=va, runtimeRequirementMinutes=0, policy={k:"allowUnknown" for k in missing})
                 model = result['models'][0]
                 self.assertEqual('potential', model['decision'])
                 self.assertEqual('unknown', model['status'])

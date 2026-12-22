@@ -264,6 +264,9 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
             if runtime > 0 and runtime_available is not None and not passing_ids:
                 checks['runtime']['status'] = 'fail'
                 checks['runtime']['shortfall'] = runtime - runtime_available
+            if unchecked_plugs and policy.get('connectors') == 'required' and checks['connectors']['status'] != 'fail':
+                checks['connectors'].update(enabled=True, status='unknown', required=outlets,
+                                            available=None, shortfall=None, reason='connector_coverage_incomplete')
             verdict = classify(checks, policy, identity_verified, show_failed)
             for key in ('capacityWatts', 'capacityVa'):
                 if not checks[key]['enabled']:
@@ -271,6 +274,8 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
                     verdict['missing'].append(key)
                     if verdict['decision'] != 'failed':
                         verdict['decision'] = 'potential'
+                        if policy.get(key, DEFAULTS[key]) == 'required':
+                            verdict['visible'] = False
             decision = verdict['decision']
             explore_counts[decision] += 1
             reasons = explore_counts['byReason']
