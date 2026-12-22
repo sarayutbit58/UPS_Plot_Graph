@@ -150,3 +150,7 @@ Staging passed 252-row preservation checks. Eight new SMT candidates passed indi
 
 2026-12-22 Edge live check: 16 eligible, SMT1500IC at 200 W displayed 84 minutes and eight C13 backup sockets. BV800I-MST still displayed three separate cards in both tabs. Verify Render deploy before claiming UI grouping is live.
 Render was serving c13a99b. Manually deployed d958fc5 and verified Live in Edge. BV800I-MST collapsed two related listings and expanded to three cards. SMT1500IC showed the outlet settings warning and 84 minutes at 200 W. Restored zero load.
+
+### Evidence review tools
+
+Run database.evidence_queue.queue on the private inventory only. Review non-held records with the fewest missing facts first. For changes use independent freshly decoded snapshots. The plan's audit call now requires allowed_fields as an additional keyword mapping integer IDs to the exact approved changed field names. Keep approvals separate from the diff. Never bypass the publisher preservation checks. No remote refresh is needed for filter changes.
