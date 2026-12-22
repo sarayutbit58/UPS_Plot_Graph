@@ -11,7 +11,7 @@ test('optimizer calls the hosted same-origin API without a localhost restriction
     let sent;
     global.fetch = async (url, options) => {
         sent = { url, ...options };
-        return { status: 200, ok: true, json: async () => ({ validDesignCount: 1 }) };
+        return { status: 200, ok: true, json: async () => ({ validDesignCount: 1, bestSolution: {models: [{}]} }) };
     };
     const result = await require('./optimization.js').optimize({ selectedProductIds: [11] });
     assert.equal(result.validDesignCount, 1);
@@ -160,4 +160,11 @@ test('preview checks indivisible loads and tolerates idle devices', () => {
     assert.equal(preview([idle,{watt:250,va:300,quantity:1}],fleet).capacityEnough,true);
     assert.equal(preview([{watt:400,va:500,quantity:1}],fleet).capacityEnough,false);
     assert.throws(()=>preview([idle],fleet));
+});
+
+test('optimizer rejects malformed success responses', async t => {
+    const old = global.fetch;
+    t.after(() => { global.fetch = old; });
+    global.fetch = async () => ({status:200,ok:true,json:async()=>({})});
+    await assert.rejects(require('./optimization.js').optimize({}));
 });

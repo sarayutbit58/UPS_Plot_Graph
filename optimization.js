@@ -129,7 +129,12 @@
         if (response.status === 401) throw new Error('กรุณาเข้าสู่ระบบเว็บนี้ก่อนคำนวณการจัดสรร');
         if (response.status === 404) throw new Error('เว็บนี้ยังไม่ได้เชื่อมบริการจัดสรร กรุณาเปิด URL ของบริการที่เชื่อม Turso');
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || `Optimizer ตอบกลับ HTTP ${response.status}`);
+        if (!response.ok) throw new Error(payload?.error || `Optimizer ตอบกลับ HTTP ${response.status}`);
+        if (!Number.isSafeInteger(payload?.validDesignCount) || payload.validDesignCount < 0
+            || (payload.validDesignCount > 0 && !Array.isArray(payload.bestSolution?.models))
+            || (payload.validDesignCount === 0 && payload.bestSolution !== null)) {
+            throw new Error('ผลการจัดสรรไม่สมบูรณ์ กรุณาลองใหม่');
+        }
         return payload;
     }
 

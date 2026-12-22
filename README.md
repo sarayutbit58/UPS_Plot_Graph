@@ -109,3 +109,4 @@ Local verification: Python 393 tests, Node 123 tests. Read-only snapshot at 200 
 ### PR 14 release checks — 2026-12-22
 
 395 Python and 123 Node tests passed locally. Edge headless against a synthetic SQLite database (390×844 and 1366×768) covered Explore, required runtime, failed rows, capacity preview, manual 48-minute estimate, mocked HTTP 429/503 and retry controls. Counts refer to catalog records before grouping. Capacity preview does not prove indivisible fleet placement. No Turso writes. Production acceptance must be checked separately.
+Follow-up: 124 Node tests passed after rejecting malformed optimizer responses. Synthetic Edge auto and fixed flows ran at both widths with no page exceptions. Fixed allocation returned zero unassigned devices.
