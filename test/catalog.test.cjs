@@ -430,3 +430,18 @@ test('catalog reports authentication failure instead of treating it as an empty 
     global.fetch = async () => ({ status: 401, ok: false });
     await assert.rejects(catalog.search({}), /เข้าสู่ระบบ/);
 });
+
+test('related APC listings collapse behind verified SKU without losing individual cards', t => {
+    const previous = global.document;
+    global.document = { createElement: fakeNode };
+    t.after(() => { global.document = previous; });
+    const target = fakeNode('section');
+    const models = ['APC-BV800I-MST', 'BV800I-MST(480W)', 'BV800I-MST', 'BV650I-MST']
+        .map((sku, i) => ({ sku, model: i ? sku : '800VA/480Watt', productId: i + 1,
+            manufacturer: 'APC', status: 'unknown', identityVerified: i === 2, checks: {},
+            ratingsVerified: {}, expansion: {}, batteryConfigurations: [] }));
+    catalog.render(target, { models }, catalog.createSelection(), () => {}, () => {});
+    assert.deepEqual(target.children.map(n => n.tag), ['article', 'details', 'article']);
+    assert.equal(descendants(target.children[0]).find(n => n.tag === 'h4').textContent, 'APC BV800I-MST');
+    assert.equal(descendants(target).filter(n => n.tag === 'article').length, 4);
+});

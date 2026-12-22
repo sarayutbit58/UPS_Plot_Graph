@@ -202,6 +202,10 @@
         const heading = element('h4', 'font-bold text-slate-800', title);
         card.appendChild(heading);
         card.appendChild(element('p', 'mt-1 text-sm text-slate-600', modelMixText(solution.models)));
+        if ((solution.models || []).some(m => /^SMT\d+(?:IC|RMI2UC)$/i.test(m.model || ''))) {
+            card.appendChild(element('p', 'mt-1 text-sm text-amber-800',
+                'ตรวจการตั้งค่า Main และ Switched Outlet Group ของ SMT ก่อนใช้จริง ระบบนับช่องตามค่าเริ่มต้น'));
+        }
         const metrics = element('div', 'grid grid-cols-2 md:grid-cols-4 gap-2 mt-3');
         [
             ['จำนวน UPS', `${solution.unitCount} เครื่อง`],
