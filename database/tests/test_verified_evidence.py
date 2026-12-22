@@ -59,6 +59,18 @@ def valid_crosswalk():
 
 
 class VerifiedEvidenceTests(unittest.TestCase):
+    def test_reviewed_outlets_preserve_previous_count_and_reject_mismatch(self):
+        original = record()
+        original['outletGroups'] = [dict(original['outletGroups'][0], power='unknown')]
+        prior = self.apply([product()], [original])
+        update = dict(record(), resolveUnknownOutlets=True)
+        result = self.apply(prior, [update])[0]
+        self.assertEqual(result['previous_outlet_groups'], prior[0]['outlet_groups'])
+        self.assertEqual([g['power'] for g in result['outlet_groups']], ['battery', 'surge'])
+        update['outletGroups'][0]['count'] = 5
+        with self.assertRaises(ValueError):
+            self.apply(prior, [update])
+
     def apply(self, products, records):
         return apply_verified_evidence(products, records)
 

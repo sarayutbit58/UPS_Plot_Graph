@@ -624,6 +624,21 @@ def apply_verified_evidence(inventory, records):
         if isinstance(group_values, list) and not block_all_outlets:
             groups = [_group(value, manufacturer) for value in group_values]
             groups = [group for group in groups if group and group['type'] not in blocked_outlet_types]
+            # Resolve a previously unclassified bank only when the reviewed
+            # split covers exactly the same sockets. Preserve the count source.
+            for kind in {g['type'] for g in groups}:
+                prior = [g for g in product.get('outlet_groups') or []
+                         if isinstance(g, dict) and g.get('type') == kind]
+                split = [g for g in groups if g['type'] == kind]
+                if (record.get('resolveUnknownOutlets') is True
+                        and len(prior) == 1 and prior[0].get('power') == 'unknown'
+                        and all(g['power'] in ('battery', 'surge') for g in split)
+                        and len({g['power'] for g in split}) == len(split)
+                        and sum(g['count'] for g in split) == prior[0].get('count')):
+                    _invalidate_list(product, 'outlet_groups', lambda g: g in prior)
+                elif (record.get('resolveUnknownOutlets') is True
+                      and any(g.get('power') == 'unknown' for g in prior)):
+                    raise ValueError('Outlet split must match the verified total')
             _merge(product, 'outlet_groups', groups, lambda value: (value.get('type'), value.get('power')),
                    'outlets')
 

@@ -137,3 +137,13 @@ python -B -X utf8 -m unittest discover -s database/tests -p test_cloud_api.py
 The handler tests use synthetic data and loopback ports. `create_cloud_server(..., allow_insecure=True)` is an explicit development-only option restricted to loopback clients and loopback configured hostnames. Production startup does not enable it and binds `0.0.0.0` only for the hosted service.
 
 2026-12-22: Published four Schneider Thailand W verification references to ups-team. Read-back matched all 252 staged model records. Prices and VAT were unchanged. Five bundle holds remain.
+
+2026-12-22 Edge smoke test: all four updated APC SKUs displayed expected W/VA and manufacturer PDF page 1 links. Backup outlets and runtime remained unverified. Test load reset. UI counts: 248 visible, 127 W/VA verified, 8 eligible.
+
+### 2026-12-22 OEM outlet review
+
+Schneider [tower manual](https://www.se.com/us/en/download/document/SPD_SU-UM-JPS29632_EN/) p.20 and [rack manual](https://www.se.com/us/en/download/document/SPD_SU-UM-JPS29634_EN/) p.25 support battery backup on all outlets with default group settings. Check actual load shedding before deployment. Counts and runtime were checked against [SmartConnect brochure](https://download.se.com/files?p_Doc_Ref=SPD_CENZ-AW6SSZ_EN) pp.12–13. Keep C19 conflicts excluded and retain the two conflicting rack curves on hold. A reviewed manifest may set resolveUnknownOutlets only for an exact same-count classification. Previous groups stay in history.
+
+Three Thai product sheets (BVX900LI-MS, BVX1200LI-MS and BX950MI-MS, page 1) add two explicit W/time pairs each. Keep outlet status unresolved. The higher BX950MI-MS runtime point is 480 W even though rated power is 520 W.
+
+Staging passed 252-row preservation checks. Eight new SMT candidates passed individually at 200 W / 250 VA for 10 minutes and failed at 180 minutes. Coverage 8 to 16. Python 364 and Node 108 tests passed. Catalog groups similar names on each result page, retaining separate SKUs, prices and selection IDs. Counts remain per record.

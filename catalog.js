@@ -243,7 +243,35 @@
             return;
         }
         const statuses = { matches: 'ผ่านตัวกรองที่เปิดใช้', nearby: 'ใกล้เคียง · มีข้อไม่ผ่าน', unknown: 'ข้อมูลยังไม่ครบ' };
-        result.models.forEach(model => {
+        // Presentation only. Never share offers, selections or evidence across SKUs.
+        const families = new Map();
+        for (const model of result.models) {
+            const maker = (model.manufacturer || '').trim().toUpperCase();
+            let name = (model.model || model.sku || '').trim().toUpperCase();
+            if (maker === 'APC') {
+                const code = (model.sku || name).trim().toUpperCase();
+                const match = /^(?:APC-)?(B[VX][A-Z0-9-]+)(?:\s*\(\d+W\))?$/.exec(code);
+                if (match) name = match[1];
+            }
+            const key = maker && name ? maker + ' ' + name : model;
+            if (!families.has(key)) families.set(key, []);
+            families.get(key).push(model);
+        }
+        for (const family of families.values()) {
+            const primary = family.find(m => m.status === 'matches' && m.identityVerified)
+                || family.find(m => m.identityVerified) || family[0];
+            target.appendChild(renderCard(primary));
+            if (family.length > 1) {
+                const more = node('details', 'rounded-lg border border-slate-200 p-3');
+                more.appendChild(node('summary', 'cursor-pointer text-sm font-semibold',
+                    'ชื่อใกล้เคียงอีก ' + (family.length - 1) + ' รายการ · ตรวจ SKU และชุดสินค้าแยกกัน'));
+                for (const item of family) {
+                    if (item !== primary) more.appendChild(renderCard(item));
+                }
+                target.appendChild(more);
+            }
+        }
+        function renderCard(model) {
             const card = node('article', 'rounded-xl border border-slate-200 bg-white p-4');
             const title = [model.manufacturer, model.model].filter(Boolean).join(' ') || 'รุ่นยังไม่ทราบ';
             const top = node('div', 'flex flex-wrap items-start justify-between gap-3');
@@ -277,6 +305,11 @@
             const powerLabels = { battery: 'Battery Backup', surge: 'กันไฟกระชากเท่านั้น',
                 unknown: 'ยังไม่ทราบประเภทการสำรองไฟ' };
             const groups = Array.isArray(model.outletGroups) ? model.outletGroups : [];
+            if (groups.some(group => group && group.power === 'battery'
+                    && /SPD_SU-UM-JPS2963[24]_EN/.test(group.source?.url || ''))) {
+                card.appendChild(node('p', 'text-sm text-amber-800 mt-2',
+                    'นับช่องตามค่าเริ่มต้น ตรวจว่า Main และ Switched Outlet Group ไม่ได้ตั้งให้ปิดก่อนเวลาสำรองที่ต้องการ'));
+            }
             const validGroups = groups.filter(group => group && Number.isSafeInteger(group.count)
                 && group.count >= 0 && Object.hasOwn(powerLabels, group.power)
                 && (group.type === null || Object.hasOwn(outletLabels, group.type)));
@@ -366,8 +399,8 @@
                 options.appendChild(renderConfiguration(model, config, title, selection, onChange, onError));
             });
             card.appendChild(options);
-            target.appendChild(card);
-        });
+            return card;
+        }
     }
 
     return { buildSearchRequest, createSelection, fixedQuantity, search, render, describeCheck };
