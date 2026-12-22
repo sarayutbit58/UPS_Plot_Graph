@@ -97,3 +97,9 @@ API routes served by `cloud_api.py`: `/api/recommendations`, `/api/allocations`,
 ## License
 
 Private project (`"private": true` in `package.json`). No license file is present in the repository.
+
+### Evidence-aware exploration (feature branch, 2026-12-22)
+
+Explore requires documented W and VA by default. Missing backup sockets or runtime can appear for review. Strict and Nearby remain available. Preliminary capacity estimates never enter verified allocation or price scoring. The catalog reports rows before display grouping.
+
+Local verification: Python 393 tests, Node 123 tests. Read-only snapshot at 200 W, 250 VA, two outlets, 60 minutes: Strict 6 rows, Explore 120 including 114 potential. No remote data refresh. Live deployment and visual acceptance pending.

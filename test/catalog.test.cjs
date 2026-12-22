@@ -8,6 +8,144 @@ const catalog = require('../catalog.js');
 const filters = { mode: 'nearby', headroomPercent: '20', nearbyTolerancePercent: '20',
     requireRuntime: true, requireOutlets: true, includeUnknown: true };
 const load = { watts: 560, va: 700, outlets: 8, runtime: 10 };
+test('explore sends evidence controls without changing load', () => {
+    const policy = { runtime: 'allowUnknown' };
+    const plugDemand = { IEC_C14: 2 };
+    const request = catalog.buildSearchRequest(
+        { ...filters, mode: 'explore', policy }, { ...load, plugDemand });
+    assert.equal(request.requiredWatts, 560);
+    assert.equal(request.requiredVa, 700);
+    assert.equal(request.requiredOutlets, 8);
+    assert.equal(request.headroomPercent, 20);
+    assert.equal(request.showFailed, false);
+    assert.deepEqual(request.plugDemand, { IEC_C14: 2 });
+    assert.deepEqual(request.policy, policy);
+    assert.notEqual(request.policy, policy);
+    assert.notEqual(request.plugDemand, plugDemand);
+    assert.equal(catalog.buildSearchRequest(
+        { ...filters, mode: 'explore', showFailed: true }, load).showFailed, true);
+    for (const mode of ['strict', 'nearby']) {
+        const legacy = catalog.buildSearchRequest(
+            { ...filters, mode, policy, showFailed: true }, { ...load, plugDemand });
+        for (const key of ['policy', 'plugDemand', 'showFailed']) {
+            assert.equal(key in legacy, false);
+        }
+    }
+});
+
+test('estimate is explicit, scoped and never overrides OEM', () => {
+    const calc = require('../calculations.js').calculateRuntimeMinutes;
+    const a = { ah: 10, voltage: 12, efficiency: 80, confirmed: true };
+    assert.deepEqual(catalog.runtimeView(null, a, 120, calc),
+        { kind: 'estimated', minutes: 48 });
+    assert.deepEqual(catalog.runtimeView(22, a, 120, () => {
+        throw new Error('OEM must take precedence');
+    }), { kind: 'manufacturer', minutes: 22 });
+    for (const invalid of [{}, { ...a, confirmed: false }, { ...a, efficiency: 49 },
+        { ...a, efficiency: 101 }, { ...a, ah: Infinity }, { ...a, voltage: 0 }]) {
+        assert.deepEqual(catalog.runtimeView(null, invalid, 120, calc),
+            { kind: 'unknown', minutes: null });
+    }
+    assert.equal(catalog.runtimeView(null, a, 0, calc).kind, 'unknown');
+    assert.equal(catalog.runtimeView(null, a, 120, () => NaN).kind, 'unknown');
+});
+
+test('explore explains skipped checks, connector gaps and curve limits', () => {
+    const check = { enabled: true, status: 'fail', required: 2, available: 1, shortfall: 1 };
+    const text = catalog.describeCheck('connectors', check, { skipped: ['connectors'] });
+    assert.match(text, /หัวปลั๊ก/);
+    assert.match(text, /ไม่ได้ใช้กรอง/);
+    assert.match(text, /ไม่ผ่าน/);
+    assert.match(text, /ขาด 1/);
+    const runtime = catalog.describeCheck('runtime',
+        { enabled: true, status: 'unknown', required: 60, available: null,
+            reason: 'load_below_curve_range' },
+        { runtimeLoadRangeWatts: { minimum: 240, maximum: 600 } });
+    assert.match(runtime, /ต่ำกว่า/);
+    assert.match(runtime, /240–600 W/);
+});
+
+test('explore keeps passing configurations separate from failures and estimates', t => {
+    const previous = global.document;
+    global.document = { createElement: fakeNode };
+    t.after(() => { global.document = previous; });
+    const selection = catalog.createSelection();
+    const target = fakeNode('section');
+    const model = {
+        productId: 41, manufacturer: 'Test', model: 'Example',
+        status: 'matches', decision: 'verified', identityVerified: true,
+        ratingsVerified: { watts: true, va: true }, ratings: { watts: 500, va: 600 },
+        hasSourceConflicts: false, canOptimize: true, batteryBackupOutletCount: 2,
+        checks: { runtime: { enabled: true, status: 'pass', required: 60, available: 70 } },
+        missing: [], skipped: [], failed: [], passingConfigIds: ['B'], uncheckedPlugs: 1,
+        batteryConfigurations: [
+            { id: 'A', runtimeMinutes: 40, extraPacks: [] },
+            { id: 'B', runtimeMinutes: 70, extraPacks: [] },
+            { id: 'C', runtimeMinutes: null, extraPacks: [] },
+        ],
+    };
+    let added;
+    catalog.render(target, { models: [model], catalogWatts: 200 }, selection,
+        () => {}, error => { throw Error(error); }, candidate => { added = candidate; });
+    const nodes = descendants(target);
+    const boxes = nodes.filter(n => n.tag === 'input' && n.type === 'checkbox'
+        && n.attrs['aria-label']?.startsWith('เลือก '));
+    assert.equal(boxes.length, 3);
+    assert.equal(boxes[0].disabled, true);
+    assert.equal(boxes[1].disabled, false);
+    assert.equal(boxes[2].disabled, true);
+    boxes[0].checked = true;
+    boxes[0].listeners.change();
+    assert.deepEqual(selection.configurations(), []);
+    boxes[1].checked = true;
+    boxes[1].listeners.change();
+    assert.deepEqual(selection.configurations(), [{ productId: 41, batteryConfigId: 'B' }]);
+    assert.match(nodes.map(n => n.textContent).join(' '), /ไม่ได้ตรวจชนิดหัวปลั๊ก 1/);
+    nodes.find(n => n.textContent === 'เพิ่มในแผนเบื้องต้น').listeners.click();
+    assert.equal(added, model);
+    assert.equal(selection.entries().length, 1);
+});
+
+test('potential models cannot certify an incomplete configuration', t => {
+    const previous = global.document;
+    global.document = { createElement: fakeNode };
+    t.after(() => { global.document = previous; });
+    const target = fakeNode('section');
+    const selection = catalog.createSelection();
+    const model = {
+        productId: 42, model: 'Test', decision: 'potential', status: 'unknown',
+        identityVerified: false, hasSourceConflicts: true, canOptimize: false,
+        ratingsVerified: {}, checks: {}, missing: ['identity', 'runtime'],
+        skipped: ['outlets'], passingConfigIds: [], batteryConfigurations: [],
+    };
+    catalog.render(target, { models: [model] }, selection,
+        () => {}, () => {}, () => assert.fail('ineligible preview'));
+    const nodes = descendants(target);
+    assert.match(nodes.map(n => n.textContent).join(' '), /ต้องตรวจเพิ่ม.*รหัสรุ่น.*Runtime/);
+    assert.equal(nodes.find(n => n.tag === 'input' && n.type === 'checkbox').disabled, true);
+    assert.equal(nodes.some(n => n.textContent === 'เพิ่มในแผนเบื้องต้น'), false);
+    assert.deepEqual(selection.entries(), []);
+});
+
+test('catalog recovery explains hidden records without relaxing filters automatically', t => {
+    const previous = global.document;
+    global.document = { createElement: fakeNode };
+    t.after(() => { global.document = previous; });
+    const target = fakeNode('section');
+    catalog.render(target, { models: [], coverage: { explore: {
+        hiddenRequired: 3, hiddenFailed: 2, byReason: { capacityVa: 3 },
+    } } }, catalog.createSelection(), () => {}, () => {});
+    assert.match(descendants(target).map(n => n.textContent).join(' '), /3/);
+});
+
+test('catalog distinguishes rate limits and unavailable service', async t => {
+    const previous = global.fetch;
+    t.after(() => { global.fetch = previous; });
+    for (const [status, pattern] of [[429, /รอ/], [503, /พร้อม/]]) {
+        global.fetch = async () => ({ status, ok: false });
+        await assert.rejects(catalog.search({}), pattern);
+    }
+});
 
 test('catalog request keeps current load and independent exploratory filters', () => {
     const request = catalog.buildSearchRequest({ ...filters, query: '  UPS-X  ', maxPriceTHB: '5000' }, load);
@@ -330,6 +468,7 @@ test('catalog treats malformed backup counts and runtime as unknown and rejects 
 
 test('optimizer request sends selected product/configuration pairs and omits filter when none are selected', async () => {
     const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const reader = html.slice(html.indexOf('function readCatalogDevices()'), html.indexOf('function plugDemandOf('));
     const source = html.slice(html.indexOf('async function runScenarioOptimization()'), html.indexOf('// Navigation'));
     const optimization = require('../optimization.js');
     for (const withSelection of [true, false]) {
@@ -357,6 +496,7 @@ test('optimizer request sends selected product/configuration pairs and omits fil
                 return { validDesignCount: 0, search: { candidateModelCount: 0 } };
             }, render() {} },
         });
+        vm.runInContext(reader, context);
         await vm.runInContext(`(${source})`, context)();
         assert.ok(sent, 'optimizer receives a request');
         if (withSelection) {
@@ -444,4 +584,198 @@ test('related APC listings collapse behind verified SKU without losing individua
     assert.deepEqual(target.children.map(n => n.tag), ['article', 'details', 'article']);
     assert.equal(descendants(target.children[0]).find(n => n.tag === 'h4').textContent, 'APC BV800I-MST');
     assert.equal(descendants(target).filter(n => n.tag === 'article').length, 4);
+});
+
+test('catalog counts normalized connectors once per device without headroom or forecast duplication', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const source = html.slice(html.indexOf('function readCatalogDevices()'),
+        html.indexOf('function invalidateCatalogForLoad()'));
+    const fields = { '.device-name': 'Test device', '.device-load': '100', '.device-unit': 'W',
+        '.device-quantity': '2', '.device-plugs': '1' };
+    const card = { querySelector(selector) { return { value: fields[selector] }; } };
+    const context = vm.createContext({
+        UPScalculations: require('../calculations.js'),
+        calculatedData: { totalLoad: 240, totalPlugs: 2 },
+        loadInputValid: true,
+        document: { querySelectorAll() { return [card]; }, getElementById() { return { value: '' }; } },
+        readPlugGroups() { return [{ connector: 'IEC_C14', count: '1' }]; },
+    });
+    vm.runInContext(source, context);
+    const result = JSON.parse(JSON.stringify(context.getCatalogLoad()));
+    assert.deepEqual(result, { watts: 240, va: 300, outlets: 2, runtime: 0,
+        plugDemand: { IEC_C14: 2 } });
+});
+
+test('recovery changes only required controls and restores the exact previous policy', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const source = html.slice(html.indexOf('function catalogPolicyControls()'),
+        html.indexOf('function catalogFiltersChanged()'));
+    const controls = [
+        { name: 'capacityWatts', value: 'required' },
+        { name: 'capacityVa', value: 'required' },
+        { name: 'runtime', value: 'off' },
+        { name: 'outlets', value: 'allowUnknown' },
+    ];
+    const elements = { catalogMatchMode: { value: 'explore' }, catalogBudget: { value: '100' },
+        catalogShowFailed: { checked: false } };
+    const searches = [];
+    const context = vm.createContext({
+        document: { querySelectorAll() { return controls; }, getElementById(id) { return elements[id]; } },
+        catalogLastResult: { models: [], coverage: { explore: { hiddenRequired: 2 } } },
+        catalogPolicySnapshot: null,
+        catalogFiltersChanged() {},
+        searchCatalogModels(page) { searches.push(page); },
+    });
+    vm.runInContext(source, context);
+    await context.relaxCatalogPolicies();
+    assert.deepEqual(controls.map(c => c.value), ['allowUnknown', 'allowUnknown', 'off', 'allowUnknown']);
+    assert.equal(elements.catalogBudget.value, '100');
+    assert.equal(elements.catalogShowFailed.checked, false);
+    await context.restoreCatalogPolicies();
+    assert.deepEqual(controls.map(c => c.value), ['required', 'required', 'off', 'allowUnknown']);
+    assert.deepEqual(searches, [1, 1]);
+});
+
+test('runtime assumptions remain local to a single battery configuration', t => {
+    const previous = global.document;
+    const previousCalc = global.UPScalculations;
+    global.document = { createElement: fakeNode };
+    global.UPScalculations = require('../calculations.js');
+    t.after(() => {
+        global.document = previous;
+        if (previousCalc === undefined) delete global.UPScalculations;
+        else global.UPScalculations = previousCalc;
+    });
+    const model = {
+        productId: 17, model: 'Test', decision: 'potential', status: 'unknown',
+        identityVerified: true, ratingsVerified: {}, checks: {}, missing: ['runtime'],
+        batteryConfigurations: [
+            { id: 'A', runtimeMinutes: null, extraPacks: [] },
+            { id: 'B', runtimeMinutes: null, extraPacks: [] },
+            { id: 'C', runtimeMinutes: 22, extraPacks: [] },
+        ],
+    };
+    const original = JSON.stringify(model);
+    const target = fakeNode('section');
+    const selection = catalog.createSelection();
+    catalog.render(target, { models: [model], catalogWatts: 120 }, selection, () => {}, () => {});
+    const details = descendants(target).filter(n => n.tag === 'details');
+    assert.equal(details.length, 2);
+    const first = descendants(details[0]);
+    const inputs = first.filter(n => n.type === 'number');
+    ['10', '12', '80'].forEach((value, index) => {
+        inputs[index].value = value;
+        inputs[index].listeners.input();
+    });
+    const confirm = first.find(n => n.type === 'checkbox');
+    confirm.checked = true;
+    confirm.listeners.change();
+    const output = first.find(n => n.attrs['aria-live'] === 'polite');
+    assert.match(output.textContent, /ประมาณจากค่าที่กรอก 48/);
+    assert.equal(descendants(details[1]).find(n => n.attrs['aria-live'] === 'polite').textContent, '');
+    inputs[0].listeners.input();
+    assert.equal(confirm.checked, false);
+    assert.equal(output.textContent, '');
+    assert.equal(JSON.stringify(model), original);
+    assert.deepEqual(selection.entries(), []);
+});
+
+test('preview fleet rejects duplicates, excludes price and never calls allocation endpoints', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const source = html.slice(html.indexOf('function addPreviewModel('),
+        html.indexOf('async function searchCatalogModels('));
+    const optimization = require('../optimization.js');
+    const elements = {
+        catalogManufacturer: { value: 'Test' }, catalogBudget: { value: '' },
+        catalogStatus: fakeNode('p'), previewStatus: fakeNode('p'), previewRows: fakeNode('ul'),
+        allocationModeFixed: { checked: false }, runPreviewButton: fakeNode('button'),
+        backupTimeMin: { value: '10' }, optimizationStatus: { textContent: 'existing allocation error' },
+    };
+    const model = { productId: 51, manufacturer: 'Test', model: 'Synthetic',
+        ratings: { watts: 300, va: 350 }, ratingsVerified: { watts: true, va: true },
+        identityVerified: true, hasSourceConflicts: false, price: { amount: 123 },
+        missing: ['runtime'], skipped: [] };
+    const second = { ...model, productId: 52, model: 'Synthetic B',
+        ratings: { watts: 250, va: 400 } };
+    const previewFleet = new Map();
+    const selection = catalog.createSelection();
+    const calls = [];
+    const context = vm.createContext({
+        currentMode: 'enterprise', loadInputValid: true,
+        calculatedData: { totalLoad: 400, deviceLoad: 400 },
+        document: { getElementById(id) { return elements[id]; }, createElement: fakeNode },
+        catalogLastResult: { models: [model, second] }, previewFleet, catalogSelection: selection,
+        UPSCatalog: catalog, readCatalogDevices() { return []; },
+        UPSOptimization: {
+            ...optimization,
+            buildPreviewDevices() { return [{ watt: 200, va: 250, quantity: 2 }]; },
+            preview(devices, fleet, margin) {
+                calls.push({ fleet, margin });
+                return optimization.preview(devices, fleet, margin);
+            },
+            allocate() { assert.fail('preview must not allocate'); },
+            optimize() { assert.fail('preview must not optimize'); },
+        },
+    });
+    vm.runInContext(source, context);
+    context.addPreviewModel(model);
+    assert.throws(() => context.addPreviewModel(model), /อยู่ในแผน/);
+    assert.equal(JSON.stringify([...previewFleet.values()]).includes('price'), false);
+    assert.deepEqual(selection.entries(), []);
+    context.runCatalogPreview();
+    assert.match(elements.previewStatus.textContent, /ขั้นต่ำเชิงกำลัง 2/);
+    assert.equal(calls[0].margin, 20);
+    assert.equal(calls[0].fleet.length, 1);
+    context.addPreviewModel(second);
+    elements.allocationModeFixed.checked = true;
+    context.runCatalogPreview();
+    assert.match(elements.previewStatus.textContent, /กำลังรวมพอเบื้องต้น/);
+    assert.equal(calls[1].fleet.length, 2);
+    assert.equal(elements.optimizationStatus.textContent, 'existing allocation error');
+    previewFleet.get(51).quantity = '501';
+    context.runCatalogPreview();
+    assert.match(elements.previewStatus.textContent, /500/);
+    assert.equal(calls.length, 2);
+    context.calculatedData.totalLoad = 0;
+    context.runCatalogPreview();
+    assert.match(elements.previewStatus.textContent, /0 W/);
+    context.clearPreviewFleet();
+    assert.equal(previewFleet.size, 0);
+    assert.deepEqual(selection.entries(), []);
+    context.currentMode = 'basic';
+    assert.throws(() => context.addPreviewModel(model), /ค้นหาใหม่/);
+});
+
+test('a changed filter discards an in-flight catalog response', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    const source = html.slice(html.indexOf('async function searchCatalogModels('),
+        html.indexOf('function invalidateOptimizationResults()'));
+    const elements = {};
+    const element = id => elements[id] ||= { ...fakeNode('div'), value: '', checked: false };
+    element('catalogMatchMode').value = 'explore';
+    element('catalogHeadroom').value = '20';
+    element('catalogTolerance').value = '20';
+    element('catalogExpansion').value = 'any';
+    let resolveSearch;
+    const pending = new Promise(resolve => { resolveSearch = resolve; });
+    let renders = 0;
+    const context = vm.createContext({
+        document: { getElementById: element, createElement: fakeNode },
+        catalogSearchVersion: 0, catalogSearchPage: 1, catalogRetryPage: 1,
+        catalogLastResult: null, currentMode: 'enterprise', loadInputValid: true,
+        catalogSelection: catalog.createSelection(), getCatalogLoad() { return load; },
+        updateTotalLoad() {}, syncCatalogFilterControls() {}, setCatalogRecovery() {},
+        readCatalogPolicies() { return { runtime: 'allowUnknown' }; },
+        UPSCatalog: { ...catalog, search() { return pending; }, render() { renders++; } },
+    });
+    vm.runInContext(source, context);
+    const task = context.searchCatalogModels(1);
+    context.catalogSearchVersion++;
+    element('catalogStatus').textContent = 'new filters';
+    resolveSearch({ models: [], page: 1, pageSize: 25, total: 0,
+        coverage: { explore: {} }, facets: { manufacturers: [] } });
+    await task;
+    assert.equal(context.catalogLastResult, null);
+    assert.equal(element('catalogStatus').textContent, 'new filters');
+    assert.equal(renders, 0);
 });

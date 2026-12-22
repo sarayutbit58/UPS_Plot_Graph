@@ -708,8 +708,29 @@
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
                         <div><label for="catalogQuery" class="field-label">ชื่อรุ่น / SKU</label><input id="catalogQuery" type="search" maxlength="160" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg" placeholder="เช่น SMT1000"></div>
                         <div><label for="catalogManufacturer" class="field-label">ผู้ผลิต</label><select id="catalogManufacturer" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="">ทุกผู้ผลิต</option></select></div>
-                        <div><label for="catalogMatchMode" class="field-label">ผลที่ต้องการ</label><select id="catalogMatchMode" onchange="syncCatalogFilterControls()" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="nearby">รวมรุ่นใกล้เคียง</option><option value="strict">ผ่านทุกตัวกรองที่เปิดใช้</option></select></div>
+                        <div><label for="catalogMatchMode" class="field-label">ผลที่ต้องการ</label><select id="catalogMatchMode" onchange="syncCatalogFilterControls()" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="explore" selected>สำรวจตามหลักฐาน</option><option value="nearby">รวมรุ่นใกล้เคียง</option><option value="strict">ผ่านทุกตัวกรองที่เปิดใช้</option></select></div>
                     </div>
+                    <fieldset id="catalogPolicies" class="mt-4 rounded-lg border border-slate-200 p-3">
+                        <legend class="font-semibold text-slate-800">หลักฐานที่ใช้คัดกรอง</legend>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+                            <label class="field-label">กำลัง W<select name="capacityWatts" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="required" selected>ต้องยืนยัน</option><option value="allowUnknown">แสดงเมื่อขาด</option><option value="off">ไม่ใช้กรอง</option></select></label>
+                            <label class="field-label">กำลัง VA<select name="capacityVa" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="required" selected>ต้องยืนยัน</option><option value="allowUnknown">แสดงเมื่อขาด</option><option value="off">ไม่ใช้กรอง</option></select></label>
+                            <label class="field-label">ช่อง Battery Backup<select name="outlets" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="required">ต้องยืนยัน</option><option value="allowUnknown" selected>แสดงเมื่อขาด</option><option value="off">ไม่ใช้กรอง</option></select></label>
+                            <label class="field-label">Runtime<select name="runtime" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="required">ต้องยืนยัน</option><option value="allowUnknown" selected>แสดงเมื่อขาด</option><option value="off">ไม่ใช้กรอง</option></select></label>
+                            <label class="field-label">ชนิดหัวปลั๊ก<select name="connectors" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="required">ต้องยืนยัน</option><option value="allowUnknown" selected>แสดงเมื่อขาด</option><option value="off">ไม่ใช้กรอง</option></select></label>
+                            <label class="field-label">Topology
+                                <select disabled class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg">
+                                    <option>ยังไม่มีข้อมูลยืนยัน</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label class="flex items-center gap-2 min-h-[44px] text-sm">
+                            <input id="catalogShowFailed" type="checkbox" class="w-5 h-5">แสดงรุ่นที่ไม่ผ่านด้วย
+                        </label>
+                        <p class="field-help">ตรวจรหัสรุ่นเสมอ เกณฑ์ที่ปิดยังแสดงค่าจริง และไม่ทำให้ผลผ่านครบ</p>
+                        <button type="button" id="catalogRestorePolicies" hidden onclick="restoreCatalogPolicies()"
+                            class="min-h-[44px] text-sm text-blue-700 underline">คืนค่าเกณฑ์เดิม</button>
+                    </fieldset>
                     <details class="mt-4">
                         <summary class="min-h-[44px] py-2 cursor-pointer font-medium text-slate-700">ตัวกรองเพิ่มเติม</summary>
                         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mt-2">
@@ -718,13 +739,13 @@
                             <div><label for="catalogBudget" class="field-label">งบต่อเครื่อง ไม่รวม VAT</label><input id="catalogBudget" type="number" min="0.01" step="any" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg" placeholder="บาท · ไม่จำกัด"><p class="field-help">กรองเฉพาะราคาที่เทียบฐาน VAT ได้</p></div>
                             <div><label for="catalogExpansion" class="field-label">แบตเตอรี่เสริม</label><select id="catalogExpansion" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"><option value="any">ไม่จำกัด</option><option value="supported">เฉพาะรุ่นที่ยืนยันว่ารองรับ</option></select></div>
                         </div>
-                        <div class="flex flex-wrap gap-4 mt-3 text-sm">
+                        <div id="catalogLegacyFilters" class="flex flex-wrap gap-4 mt-3 text-sm">
                             <label class="flex items-center gap-2 min-h-[44px]"><input id="catalogRequireRuntime" type="checkbox" checked class="w-5 h-5">ใช้ Runtime เป็นตัวกรอง</label>
                             <label class="flex items-center gap-2 min-h-[44px]"><input id="catalogRequireOutlets" type="checkbox" checked class="w-5 h-5">ใช้จำนวนเต้ารับเป็นตัวกรอง</label>
                             <label class="flex items-center gap-2 min-h-[44px]"><input id="catalogIncludeUnknown" type="checkbox" checked class="w-5 h-5">แสดงรุ่นข้อมูลไม่ครบในโหมดใกล้เคียง</label>
                         </div>
                     </details>
-                    <p class="field-help mt-3">ตัวกรองใช้สำรวจรุ่นและจำนวนช่อง Battery Backup หากระบุชนิดหัวปลั๊ก ระบบจะตรวจชนิดหัวเพิ่มเติมตอนค้นหาแบบจัดสรร พร้อมตรวจเผื่อกำลัง 20% และ Runtime</p>
+                    <p class="field-help mt-3">ผลค้นหาประเมิน UPS เครื่องเดียวที่รับโหลดรวม ตรวจเฉพาะชนิดหัวปลั๊กที่ระบุ การจัดสรรหลายเครื่องตรวจโหลดจริงต่อเครื่อง เผื่อกำลัง 20% และตรวจ Runtime แยกอีกครั้ง</p>
                     <div class="flex flex-wrap justify-between items-center gap-3 mt-4">
                         <p id="catalogStatus" class="field-help" role="status" aria-live="polite">กดค้นหาเพื่อดูรุ่นและเหตุผลที่ผ่านหรือไม่ผ่าน</p>
                         <button id="catalogSearchButton" type="button" onclick="searchCatalogModels(1)" class="min-h-[44px] px-5 py-2 btn-primary text-white rounded-lg">ค้นหารุ่น UPS</button>
@@ -734,10 +755,16 @@
                         <ul id="catalogSelectedModels" class="flex flex-wrap gap-2 mt-2 text-sm"></ul>
                         <button type="button" onclick="clearCatalogSelection()" class="min-h-[44px] text-sm text-blue-700 underline">ล้างรุ่นที่เลือก</button>
                     </div>
+                    <div id="catalogRecovery" class="mb-4" hidden>
+                        <button id="catalogRelaxRequired" type="button" hidden onclick="relaxCatalogPolicies()"
+                            class="min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm">ดูรุ่นที่ยังขาดข้อมูล</button>
+                        <button id="catalogRetry" type="button" hidden onclick="searchCatalogModels(catalogRetryPage)"
+                            class="min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm">ลองใหม่</button>
+                    </div>
                     <div id="catalogResults" class="space-y-3"></div>
                     <div class="flex flex-wrap justify-between items-center gap-3 mt-4">
                         <button id="catalogPrevPage" type="button" onclick="searchCatalogModels(catalogSearchPage - 1)" disabled class="min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg disabled:opacity-50">← ก่อนหน้า</button>
-                        <span id="catalogPageInfo" class="text-sm text-slate-600">ครั้งละไม่เกิน 25 รุ่น</span>
+                        <span id="catalogPageInfo" class="text-sm text-slate-600">ครั้งละไม่เกิน 25 รายการ</span>
                         <button id="catalogNextPage" type="button" onclick="searchCatalogModels(catalogSearchPage + 1)" disabled class="min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg disabled:opacity-50">ถัดไป →</button>
                     </div>
                 </section>
@@ -787,6 +814,21 @@
                     </label>
                     <p class="text-sm text-slate-600 mt-1">ทั้งสองวิธีรองรับหลายรุ่นและหลายชุดแบตเตอรี่</p>
                 </fieldset>
+                <section id="previewPanel" class="enterprise-only rounded-xl border border-amber-200 bg-amber-50 p-4 mb-5"
+                    aria-labelledby="previewHeading">
+                    <h3 id="previewHeading" tabindex="-1" class="font-semibold text-slate-800">แผนเบื้องต้นตามกำลังรวม</h3>
+                    <p class="field-help">เพิ่มรุ่นจากหน้าสรุป ใช้กำลังเผื่อ 20% เสมอ แม้เปลี่ยนค่าที่ใช้สำรวจ</p>
+                    <p class="field-help">โหมดอัตโนมัติแสดงจำนวนขั้นต่ำเชิงกำลังแยกทีละรุ่น โหมดระบุจำนวนตรวจพิกัดรวมของเครื่องที่มี</p>
+                    <ul id="previewRows" class="space-y-3 mt-3"></ul>
+                    <div class="flex flex-wrap gap-3 mt-3">
+                        <button id="runPreviewButton" type="button" onclick="runCatalogPreview()"
+                            class="min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg bg-white">ทดลองกำลังรวม</button>
+                        <button type="button" onclick="clearPreviewFleet()"
+                            class="min-h-[44px] text-sm text-blue-700 underline">ล้างแผนเบื้องต้น</button>
+                    </div>
+                    <p id="previewStatus" class="text-sm text-amber-800 mt-2" role="status" aria-live="polite"></p>
+                    <p class="field-help">แม้กำลังรวมพอ อุปกรณ์แต่ละเครื่องอาจจัดลง UPS ไม่ได้ ยังไม่ยืนยันช่องสำรองไฟ ชนิดหัวปลั๊ก และ Runtime ห้ามใช้ผลนี้เป็นจำนวนแนะนำซื้อหรือออกใบเสนอราคา</p>
+                </section>
                 <p id="optimizerPoolStatus" class="text-sm text-slate-700 mb-2">ใช้ทุกรุ่นที่มีข้อมูลครบ</p>
                 <button type="button" onclick="goToStep(4)" class="min-h-[44px] text-blue-700 underline mb-4">เปลี่ยนตัวกรองหรือเลือกรุ่นที่หน้าสรุป</button>
                 <div id="fixedInventoryPanel" hidden class="bg-white border border-slate-200 p-4 rounded-xl mb-5">
@@ -848,6 +890,9 @@
         let invalidPlugIndex = null;
         let invalidQuantityIndex = null;
         const catalogSelection = UPSCatalog.createSelection();
+        const previewFleet = new Map();
+        let catalogPolicySnapshot = null;
+        let catalogRetryPage = 1;
         let catalogSearchVersion = 0;
         let catalogSearchPage = 1;
         let catalogLoadKey = '';
@@ -879,6 +924,9 @@
             addDevice(); // Add first device
             setMode('basic');
             showStep(currentStep);
+            syncCatalogFilterControls();
+            renderPreviewFleet();
+            document.getElementById('catalogPolicies').addEventListener('change', catalogFiltersChanged);
             ['catalogQuery', 'catalogManufacturer', 'catalogMatchMode', 'catalogHeadroom',
                 'catalogTolerance', 'catalogBudget', 'catalogExpansion', 'catalogRequireRuntime',
                 'catalogRequireOutlets', 'catalogIncludeUnknown'].forEach(id => {
@@ -890,7 +938,19 @@
 
         function setMode(mode, preserveEnterpriseSettings = false) {
             const nextMode = mode === 'enterprise' ? 'enterprise' : 'basic';
-            if (nextMode !== currentMode) invalidateOptimizationResults();
+            if (nextMode !== currentMode) {
+                invalidateOptimizationResults();
+                clearPreviewFleet();
+                catalogSearchVersion++;
+                catalogLastResult = null;
+                document.getElementById('catalogResults').replaceChildren();
+                document.getElementById('catalogSearchButton').disabled = false;
+                document.getElementById('catalogPrevPage').disabled = true;
+                document.getElementById('catalogNextPage').disabled = true;
+                document.getElementById('catalogPageInfo').textContent = 'ค้นหาใหม่เพื่อดูผลตามโหมดปัจจุบัน';
+                document.getElementById('catalogStatus').textContent = 'เปลี่ยนโหมดแล้ว กดค้นหาเพื่อดูผลใหม่';
+                setCatalogRecovery();
+            }
             if (currentMode === 'enterprise' && nextMode === 'basic' && !preserveEnterpriseSettings) {
                 enterpriseBatterySettings = {
                     voltage: Number(document.getElementById('batteryVoltage').value),
@@ -1729,8 +1789,46 @@
             updateDashboardMetrics();
         }
 
+        function readCatalogDevices() {
+            return [...document.querySelectorAll('.device-card')].map(card => ({
+                name: card.querySelector('.device-name').value || 'อุปกรณ์ไม่ระบุชื่อ',
+                load: card.querySelector('.device-load').value,
+                unit: card.querySelector('.device-unit').value,
+                quantity: card.querySelector('.device-quantity').value,
+                plugs: card.querySelector('.device-plugs')?.value ?? 1,
+                plugGroups: readPlugGroups(card),
+            }));
+        }
+
+        function plugDemandOf(devices) {
+            const result = {};
+            for (const device of devices) {
+                for (const plug of device.plugs) {
+                    if (plug.connector) {
+                        result[plug.connector] = (result[plug.connector] || 0)
+                            + device.quantity * plug.count;
+                    }
+                }
+            }
+            return result;
+        }
+
+        function normalizedCatalogDevices() {
+            return readCatalogDevices().filter(device => String(device.load).trim() !== '').map(device => {
+                const quantity = Number(device.quantity);
+                if (!Number.isSafeInteger(quantity) || quantity < 1) {
+                    throw new Error('ตรวจสอบจำนวนอุปกรณ์ก่อนค้นหา');
+                }
+                return {
+                    quantity,
+                    plugs: UPScalculations.normalizePlugGroups(device.plugGroups, device.plugs),
+                };
+            });
+        }
+
         function getCatalogLoad() {
             return {
+                plugDemand: loadInputValid ? plugDemandOf(normalizedCatalogDevices()) : {},
                 watts: calculatedData.totalLoad,
                 va: calculatedData.totalLoad / 0.8,
                 outlets: calculatedData.totalPlugs,
@@ -1739,13 +1837,30 @@
         }
 
         function invalidateCatalogForLoad() {
-            const load = getCatalogLoad();
-            const key = JSON.stringify(load);
+            let load;
+            try {
+                load = getCatalogLoad();
+            } catch (_) {
+                load = { watts: calculatedData.totalLoad, va: calculatedData.totalLoad / 0.8,
+                    outlets: calculatedData.totalPlugs, runtime: Number(document.getElementById('backupTimeMin').value || 0),
+                    plugDemand: null };
+            }
+            const key = JSON.stringify([loadInputValid, load, readCatalogDevices().map(device => [
+                device.load, device.unit, device.quantity, device.plugs, device.plugGroups,
+            ]), calculatedData.forecastValue, calculatedData.forecastUnit]);
             const requirementText = document.getElementById('catalogRequirements');
             if (requirementText) requirementText.textContent = 'ใช้โหลดรวม ' + load.watts + ' W / '
                 + Number(load.va.toFixed(6)) + ' VA · ' + load.outlets + ' เต้ารับ · ต้องการ ' + load.runtime + ' นาที';
             if (key === catalogLoadKey) return;
             catalogLoadKey = key;
+            catalogSearchPage = 1;
+            clearPreviewFleet();
+            setCatalogRecovery();
+            document.getElementById('catalogPageInfo').textContent = 'ค้นหาใหม่เพื่อดูผลตามโหลดปัจจุบัน';
+            if (catalogSelection.entries().length) {
+                catalogSelection.clear();
+                catalogSelectionChanged(false);
+            }
             catalogSearchVersion++;
             catalogLastResult = null;
             document.getElementById('catalogResults')?.replaceChildren();
@@ -1760,12 +1875,64 @@
         }
 
         function syncCatalogFilterControls() {
-            const strict = document.getElementById('catalogMatchMode').value === 'strict';
-            document.getElementById('catalogTolerance').disabled = strict;
-            document.getElementById('catalogIncludeUnknown').disabled = strict;
+            const mode = document.getElementById('catalogMatchMode').value;
+            const explore = mode === 'explore';
+            const policies = document.getElementById('catalogPolicies');
+            policies.hidden = !explore;
+            policies.disabled = !explore;
+            document.getElementById('catalogLegacyFilters').classList.toggle('hidden', explore);
+            document.getElementById('catalogRequireRuntime').disabled = explore;
+            document.getElementById('catalogRequireOutlets').disabled = explore;
+            document.getElementById('catalogTolerance').disabled = mode !== 'nearby';
+            document.getElementById('catalogIncludeUnknown').disabled = mode !== 'nearby';
+            document.getElementById('catalogRestorePolicies').hidden = !catalogPolicySnapshot;
+        }
+
+        function catalogPolicyControls() {
+            return [...document.querySelectorAll('#catalogPolicies select[name]')];
+        }
+
+        function readCatalogPolicies() {
+            return Object.fromEntries(catalogPolicyControls().map(select => [select.name, select.value]));
+        }
+
+        function setCatalogRecovery(relax = false, retry = false) {
+            document.getElementById('catalogRecovery').hidden = !relax && !retry;
+            document.getElementById('catalogRelaxRequired').hidden = !relax;
+            document.getElementById('catalogRetry').hidden = !retry;
+        }
+
+        function relaxCatalogPolicies() {
+            if (document.getElementById('catalogMatchMode').value !== 'explore'
+                    || !catalogLastResult || catalogLastResult.models.length
+                    || !(catalogLastResult.coverage?.explore?.hiddenRequired > 0)) return;
+            if (!catalogPolicySnapshot) catalogPolicySnapshot = readCatalogPolicies();
+            for (const control of catalogPolicyControls()) {
+                if (control.value === 'required') control.value = 'allowUnknown';
+            }
+            catalogFiltersChanged();
+            return searchCatalogModels(1);
+        }
+
+        function restoreCatalogPolicies() {
+            if (!catalogPolicySnapshot) return;
+            for (const control of catalogPolicyControls()) {
+                control.value = catalogPolicySnapshot[control.name];
+            }
+            catalogPolicySnapshot = null;
+            catalogFiltersChanged();
+            return searchCatalogModels(1);
         }
 
         function catalogFiltersChanged() {
+            syncCatalogFilterControls();
+            catalogSearchPage = 1;
+            clearPreviewFleet();
+            setCatalogRecovery();
+            if (catalogSelection.entries().length) {
+                catalogSelection.clear();
+                catalogSelectionChanged(false);
+            }
             catalogSearchVersion++;
             catalogLastResult = null;
             document.getElementById('catalogResults').replaceChildren();
@@ -1777,6 +1944,7 @@
         }
 
         function catalogSelectionChanged(renderCatalog = true) {
+            if (typeof clearPreviewFleet === 'function') clearPreviewFleet();
             const selected = catalogSelection.entries();
             const fixed = document.getElementById('allocationModeFixed')?.checked === true;
             document.getElementById('catalogSelectionSummary').textContent = selected.length
@@ -1806,7 +1974,9 @@
                 item.appendChild(remove); target.appendChild(item);
             });
             if (renderCatalog && catalogLastResult) UPSCatalog.render(document.getElementById('catalogResults'), catalogLastResult,
-                catalogSelection, () => catalogSelectionChanged(false), message => document.getElementById('catalogStatus').textContent = message);
+                catalogSelection, () => catalogSelectionChanged(false),
+                message => document.getElementById('catalogStatus').textContent = message,
+                typeof currentMode !== 'undefined' && currentMode === 'enterprise' ? addPreviewModel : null);
             if (document.getElementById('fixedInventoryRows')) renderFixedInventory();
             invalidateOptimizationResults();
         }
@@ -1872,12 +2042,172 @@
             const fixed = document.getElementById('allocationModeFixed').checked;
             document.getElementById('fixedInventoryPanel').hidden = !fixed;
             document.getElementById('automaticAllocationCriteria').hidden = fixed;
-            catalogSelectionChanged(false);
+            renderPreviewFleet();
+            renderFixedInventory();
+            document.getElementById('previewStatus').textContent = '';
+            invalidateOptimizationResults();
+            const count = catalogSelection.entries().length;
+            document.getElementById('optimizerPoolStatus').textContent = fixed
+                ? count ? 'ตรวจจาก ' + count + ' ชุดที่เลือกและจำนวนที่ระบุ' : 'ยังไม่ได้เลือก UPS และชุดแบตเตอรี่ที่มี'
+                : count ? 'จัดสรรเฉพาะ ' + count + ' ชุดที่เลือกไว้' : 'ใช้ทุกรุ่นและชุดแบตเตอรี่ที่ผ่านเกณฑ์';
+            document.getElementById('catalogSelectionSummary').textContent = count
+                ? 'เลือก ' + count + ' ชุดรุ่นและแบตเตอรี่ · ระบบจะตรวจเกณฑ์วิศวกรรมอีกครั้ง'
+                : fixed ? 'ยังไม่เลือกชุดแบตเตอรี่ · เลือกชุดที่มีเพื่อระบุจำนวนเครื่อง'
+                    : 'ยังไม่เลือกชุดแบตเตอรี่ · การจัดสรรจะค้นหาทุกรุ่นและชุดที่ผ่านเกณฑ์';
         }
 
         function clearCatalogSelection() {
             catalogSelection.clear();
             catalogSelectionChanged();
+        }
+
+        function addPreviewModel(model) {
+            if (currentMode !== 'enterprise' || !catalogLastResult?.models.includes(model)) {
+                throw new Error('กรุณาค้นหาใหม่ก่อนเพิ่มรุ่น');
+            }
+            const id = model.productId;
+            if (!Number.isSafeInteger(id) || id < 1) throw new Error('รหัสรุ่นไม่ถูกต้อง');
+            if (previewFleet.has(id)) throw new Error('รุ่นนี้อยู่ในแผนเบื้องต้นแล้ว');
+            const manufacturer = document.getElementById('catalogManufacturer').value;
+            const budget = document.getElementById('catalogBudget').value.trim();
+            if ((manufacturer && model.manufacturer !== manufacturer)
+                    || (budget && (!Number.isFinite(model.price?.amount)
+                        || model.price.amount <= 0 || model.price.amount > Number(budget)))) {
+                throw new Error('รุ่นนี้ไม่ตรงกับผู้ผลิตหรืองบที่เลือก');
+            }
+            const candidate = {
+                productId: id,
+                model: String(model.model || model.sku || id),
+                identityVerified: model.identityVerified,
+                ratingsVerified: { watts: model.ratingsVerified?.watts, va: model.ratingsVerified?.va },
+                ratings: { watts: model.ratings?.watts, va: model.ratings?.va },
+                hasSourceConflicts: model.hasSourceConflicts,
+                missing: Array.isArray(model.missing) ? model.missing.filter(key => typeof key === 'string') : [],
+                skipped: Array.isArray(model.skipped) ? model.skipped.filter(key => typeof key === 'string') : [],
+            };
+            const row = UPSOptimization.previewRow(candidate, UPSCatalog.fixedQuantity(1));
+            if (![row.watts, row.va].every(value => Number.isFinite(value) && value > 0)) {
+                throw new Error('ต้องยืนยันกำลัง W และ VA ที่มากกว่า 0 ก่อน');
+            }
+            previewFleet.set(id, { model: candidate, quantity: '1' });
+            renderPreviewFleet();
+            document.getElementById('previewStatus').textContent = '';
+            document.getElementById('catalogStatus').textContent =
+                'เพิ่ม ' + candidate.model + ' ในแผนเบื้องต้นแล้ว · ดูแผน ' + previewFleet.size + ' รุ่นในขั้นตอนที่ 5';
+        }
+
+        function clearPreviewFleet() {
+            previewFleet.clear();
+            renderPreviewFleet();
+            document.getElementById('previewStatus').textContent = '';
+        }
+
+        function renderPreviewFleet() {
+            const target = document.getElementById('previewRows');
+            const fixed = document.getElementById('allocationModeFixed').checked;
+            target.replaceChildren();
+            document.getElementById('runPreviewButton').disabled = previewFleet.size === 0;
+            if (!previewFleet.size) {
+                const empty = document.createElement('li');
+                empty.className = 'field-help';
+                empty.textContent = 'ยังไม่มีรุ่นในแผนเบื้องต้น';
+                target.appendChild(empty);
+                return;
+            }
+            for (const [id, entry] of previewFleet) {
+                const model = entry.model;
+                const item = document.createElement('li');
+                item.className = 'rounded-lg border border-slate-200 bg-white p-3 text-sm';
+                const heading = document.createElement('p');
+                heading.textContent = model.model + ' · ID ' + id + ' · '
+                    + model.ratings.watts + ' W / ' + model.ratings.va + ' VA';
+                item.appendChild(heading);
+                const gaps = [...new Set([...model.missing, ...model.skipped])];
+                if (gaps.length) {
+                    const note = document.createElement('p');
+                    note.className = 'field-help';
+                    note.textContent = 'ต้องตรวจเพิ่ม · ' + gaps.map(UPSCatalog.evidenceLabel).join(', ');
+                    item.appendChild(note);
+                }
+                if (fixed) {
+                    const label = document.createElement('label');
+                    label.className = 'field-label mt-2';
+                    label.textContent = 'จำนวนเครื่องที่มี';
+                    const input = document.createElement('input');
+                    input.type = 'number';
+                    input.min = '1';
+                    input.max = '500';
+                    input.step = '1';
+                    input.value = entry.quantity;
+                    input.className = 'w-32 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg';
+                    input.setAttribute('aria-label', 'จำนวนในแผนเบื้องต้น ' + model.model + ' · ' + id);
+                    input.addEventListener('input', () => {
+                        entry.quantity = input.value;
+                        document.getElementById('previewStatus').textContent = '';
+                        try {
+                            UPSCatalog.fixedQuantity(input.value);
+                            input.setAttribute('aria-invalid', 'false');
+                        } catch (error) {
+                            input.setAttribute('aria-invalid', 'true');
+                            document.getElementById('previewStatus').textContent = error.message;
+                        }
+                    });
+                    label.appendChild(input);
+                    item.appendChild(label);
+                }
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'min-h-[44px] text-sm text-blue-700 underline';
+                remove.textContent = 'ลบออกจากแผนเบื้องต้น';
+                remove.setAttribute('aria-label', 'ลบ ' + model.model + ' ออกจากแผนเบื้องต้น');
+                remove.addEventListener('click', () => {
+                    previewFleet.delete(id);
+                    renderPreviewFleet();
+                    document.getElementById('previewStatus').textContent = '';
+                    const next = target.querySelectorAll('button')[0];
+                    (next || document.getElementById('previewHeading')).focus?.();
+                });
+                item.appendChild(remove);
+                target.appendChild(item);
+            }
+        }
+
+        function runCatalogPreview() {
+            if (currentMode !== 'enterprise') return;
+            const status = document.getElementById('previewStatus');
+            status.textContent = '';
+            try {
+                if (!loadInputValid || !Number.isFinite(calculatedData.totalLoad) || calculatedData.totalLoad <= 0) {
+                    throw new Error('กรุณาแก้ไขโหลดให้มากกว่า 0 W ก่อนทดลอง');
+                }
+                if (!previewFleet.size) throw new Error('เพิ่มรุ่นในแผนเบื้องต้นก่อนทดลอง');
+                const request = {devices: UPSOptimization.buildPreviewDevices(
+                    readCatalogDevices(), calculatedData.deviceLoad, calculatedData.totalLoad)};
+                const entries = Array.from(previewFleet.values());
+                const fixed = document.getElementById('allocationModeFixed').checked;
+                if (fixed) {
+                    const fleet = entries.map(({ model, quantity }) =>
+                        UPSOptimization.previewRow(model, UPSCatalog.fixedQuantity(quantity)));
+                    const plan = UPSOptimization.preview(request.devices, fleet, 20);
+                    status.textContent = plan.capacityEnough
+                        ? 'กำลังรวมพอเบื้องต้น · ยังไม่ได้ยืนยันการจัดสรร'
+                        : 'กำลังรวมไม่พอ';
+                    return;
+                }
+                const bounds = entries.map(({ model }) => {
+                    const row = UPSOptimization.previewRow(model, UPSCatalog.fixedQuantity(1));
+                    const plan = UPSOptimization.preview(request.devices, [row], 20);
+                    if (!Number.isSafeInteger(plan.lowerBound) || plan.lowerBound < 1) {
+                        throw new Error('ไม่สามารถคำนวณจำนวนขั้นต่ำได้');
+                    }
+                    return model.model + ' (ID ' + model.productId + ') ขั้นต่ำเชิงกำลัง '
+                        + plan.lowerBound + ' เครื่อง';
+                });
+                status.textContent = bounds.join(' · ') + ' · คำนวณแยกแต่ละรุ่น ยังไม่ได้ยืนยันการจัดสรร';
+                return;
+            } catch (error) {
+                status.textContent = error.message || 'ทดลองกำลังรวมไม่สำเร็จ';
+            }
         }
 
         async function searchCatalogModels(page = 1) {
@@ -1890,14 +2220,24 @@
             }
             const button = document.getElementById('catalogSearchButton');
             const version = ++catalogSearchVersion;
+            catalogRetryPage = page;
+            catalogLastResult = null;
+            setCatalogRecovery();
+            document.getElementById('catalogResults').replaceChildren();
+            document.getElementById('catalogPrevPage').disabled = true;
+            document.getElementById('catalogNextPage').disabled = true;
+            document.getElementById('catalogPageInfo').textContent = 'กำลังค้นหา…';
             try {
                 syncCatalogFilterControls();
                 const request = UPSCatalog.buildSearchRequest({
                     query: document.getElementById('catalogQuery').value,
                     manufacturer: document.getElementById('catalogManufacturer').value,
                     mode: document.getElementById('catalogMatchMode').value,
+                    policy: readCatalogPolicies(),
+                    showFailed: document.getElementById('catalogShowFailed').checked,
                     headroomPercent: document.getElementById('catalogHeadroom').value,
-                    nearbyTolerancePercent: document.getElementById('catalogTolerance').value,
+                    nearbyTolerancePercent: document.getElementById('catalogTolerance').disabled
+                        ? 20 : document.getElementById('catalogTolerance').value,
                     maxPriceTHB: document.getElementById('catalogBudget').value,
                     expansion: document.getElementById('catalogExpansion').value,
                     requireRuntime: document.getElementById('catalogRequireRuntime').checked,
@@ -1909,33 +2249,62 @@
                 status.textContent = 'กำลังค้นหารุ่นและตรวจข้อมูลตามตัวกรอง…';
                 const result = await UPSCatalog.search(request);
                 if (version !== catalogSearchVersion) return;
+                if (request.mode === 'explore' && (!result.coverage?.explore
+                        || result.models.some(model => !['verified', 'potential', 'failed'].includes(model.decision)))) {
+                    throw new Error('บริการค้นหายังไม่รองรับการตรวจหลักฐาน กรุณาลองใหม่หรือเลือกโหมดเดิม');
+                }
                 catalogSearchPage = result.page;
-                catalogLastResult = result;
+                catalogLastResult = { ...result, catalogWatts: request.requiredWatts };
                 const manufacturer = document.getElementById('catalogManufacturer');
                 const previousBrand = manufacturer.value;
                 manufacturer.replaceChildren();
-                ['', ...result.facets.manufacturers].forEach(value => {
+                [...new Set(['', ...result.facets.manufacturers, previousBrand])].forEach(value => {
                     const option = document.createElement('option');
                     option.value = value; option.textContent = value || 'ทุกผู้ผลิต'; manufacturer.appendChild(option);
                 });
                 manufacturer.value = previousBrand;
                 const coverage = result.coverage;
-                status.textContent = 'พบ ' + result.total + ' รุ่นตามตัวกรอง จากฐาน ' + coverage.totalModels
-                    + ' รุ่น · ยืนยัน W/VA แล้ว ' + coverage.capacityKnown + ' รุ่น · พร้อมตรวจจัดสรร ' + coverage.optimizerEligible + ' รุ่น';
+                status.textContent = 'พบ ' + result.total + ' รายการตามตัวกรอง จากฐาน ' + coverage.totalModels
+                    + ' รายการ · ยืนยัน W/VA แล้ว ' + coverage.capacityKnown
+                    + ' รายการ · พร้อมตรวจจัดสรร ' + coverage.optimizerEligible + ' รายการ';
+                const explore = coverage.explore;
+                if (explore) {
+                    status.textContent += ' · ก่อนแบ่งหน้า ผ่านเกณฑ์ที่ตรวจ ' + explore.verified
+                        + ' · ต้องตรวจเพิ่ม ' + explore.potential + ' · ไม่ผ่าน ' + explore.failed
+                        + ' · ซ่อนเพราะขาดหลักฐาน ' + explore.hiddenRequired
+                        + ' · ซ่อนเพราะไม่ผ่าน ' + explore.hiddenFailed;
+                    const reasons = Object.entries(explore.byReason || {})
+                        .filter(([, count]) => Number.isSafeInteger(count) && count > 0)
+                        .map(([key, count]) => UPSCatalog.evidenceLabel(key) + ' ' + count);
+                    if (reasons.length) status.textContent += ' · เหตุผลที่พบ (อาจซ้ำรายการ) ' + reasons.join(' · ');
+                    const unchecked = request.requiredOutlets
+                        - Object.values(request.plugDemand || {}).reduce((sum, count) => sum + count, 0);
+                    if (unchecked > 0) status.textContent += ' · ไม่ได้ตรวจชนิดหัวปลั๊ก ' + unchecked + ' หัว';
+                    setCatalogRecovery(result.models.length === 0 && explore.hiddenRequired > 0
+                        && Object.values(request.policy).includes('required'));
+                }
                 if (result.dataset && result.dataset.omitted_missing_capacity_count) {
                     status.textContent += ' · ฐานย่อจาก UPS ' + result.dataset.original_model_count
                         + ' รุ่น โดยละ ' + result.dataset.omitted_missing_capacity_count + ' รุ่นที่ยังขาดข้อมูลกำลังไฟ';
                 }
                 if (coverage.budgetExcludedUnknownPrice) status.textContent += ' · ไม่นำราคาไม่ทราบฐาน VAT '
                     + coverage.budgetExcludedUnknownPrice + ' รุ่นมาเทียบงบ';
-                UPSCatalog.render(document.getElementById('catalogResults'), result, catalogSelection,
-                    () => catalogSelectionChanged(false), message => status.textContent = message);
+                if (coverage.budgetExcludedOverPrice) status.textContent += ' · เกินงบ '
+                    + coverage.budgetExcludedOverPrice + ' รายการ';
+                UPSCatalog.render(document.getElementById('catalogResults'), catalogLastResult, catalogSelection,
+                    () => catalogSelectionChanged(false), message => status.textContent = message,
+                    currentMode === 'enterprise' ? addPreviewModel : null);
                 const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
-                document.getElementById('catalogPageInfo').textContent = result.total + ' รุ่น · หน้า ' + result.page + ' / ' + pages;
+                document.getElementById('catalogPageInfo').textContent = result.total + ' รายการ · หน้า ' + result.page + ' / ' + pages;
                 document.getElementById('catalogPrevPage').disabled = result.page <= 1;
                 document.getElementById('catalogNextPage').disabled = result.page >= pages;
             } catch (error) {
-                if (version === catalogSearchVersion) status.textContent = error.message || 'ค้นหาไม่สำเร็จ';
+                if (version !== catalogSearchVersion) return;
+                catalogLastResult = null;
+                document.getElementById('catalogResults').replaceChildren();
+                document.getElementById('catalogPageInfo').textContent = 'ค้นหาไม่สำเร็จ';
+                status.textContent = error.message || 'ค้นหาไม่สำเร็จ';
+                setCatalogRecovery(false, true);
             } finally {
                 if (version === catalogSearchVersion) button.disabled = false;
             }
@@ -1974,14 +2343,7 @@
                 : 'กำลังตรวจ W, VA, Runtime และ Outlet ของแบบผสมหลายรุ่น';
             results.replaceChildren();
             try {
-                const inputDevices = [...document.querySelectorAll('.device-card')].map(card => ({
-                    name: card.querySelector('.device-name').value || 'อุปกรณ์ไม่ระบุชื่อ',
-                    load: card.querySelector('.device-load').value,
-                    unit: card.querySelector('.device-unit').value,
-                    quantity: card.querySelector('.device-quantity').value,
-                    plugs: card.querySelector('.device-plugs')?.value ?? 1,
-                    plugGroups: readPlugGroups(card),
-                }));
+                const inputDevices = readCatalogDevices();
                 const request = UPSOptimization.buildRequest(
                     inputDevices,
                     document.getElementById('backupTimeMin').value,
@@ -2083,6 +2445,14 @@
                     focusInvalidLoadInput();
                     return;
                 }
+            }
+            if ((step === 4 || (step === 5 && previewFleet.size)) && document.getElementById('catalogMatchMode').value === 'explore'
+                    && document.getElementById('backupTimeMin').value.trim() === '') {
+                calculatedData.batteryAh = null;
+                calculatedData.runtime = null;
+                currentStep = step;
+                showStep(step, true);
+                return;
             }
             if (step >= 3) {
                 document.getElementById('batteryPowerW').value = calculatedData.totalLoad;

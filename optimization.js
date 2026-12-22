@@ -18,9 +18,14 @@
 
     function buildRequest(inputDevices, runtimeRequirementMinutes, deviceLoadWatts, totalLoadWatts) {
         const runtime = Number(runtimeRequirementMinutes);
+        if (!Number.isFinite(runtime) || runtime <= 0) throw new Error('ต้องระบุ Runtime มากกว่า 0');
+        return {runtimeRequirementMinutes:runtime,devices:buildPreviewDevices(inputDevices,deviceLoadWatts,totalLoadWatts)};
+    }
+
+    function buildPreviewDevices(inputDevices, deviceLoadWatts, totalLoadWatts) {
         const deviceLoad = Number(deviceLoadWatts);
         const totalLoad = Number(totalLoadWatts);
-        if (!Number.isFinite(runtime) || runtime <= 0) throw new Error('ระบุ Runtime ที่ต้องการเป็นนาทีให้มากกว่า 0');
+
         if (!Number.isFinite(deviceLoad) || deviceLoad <= 0 || !Number.isFinite(totalLoad) || totalLoad < deviceLoad) {
             throw new Error('ต้องมีโหลดอุปกรณ์และจำนวนปลั๊กก่อนคำนวณแบบจัดสรร');
         }
@@ -69,7 +74,7 @@
             });
         });
         if (!devices.length) throw new Error('Forecast อย่างเดียวจัด outlet ไม่ได้ กรุณาเพิ่มโหลดอุปกรณ์ที่ระบุจำนวนปลั๊ก');
-        return { runtimeRequirementMinutes: runtime, devices };
+        return devices;
     }
 
     function buildFixedRequest(baseRequest, selectedModels) {
@@ -434,5 +439,5 @@
         return {watts:model.ratings.watts,va:model.ratings.va,quantity};
     }
 
-    return { preview, previewRow, buildRequest, buildFixedRequest, optimize, allocate, render, renderAllocation };
+    return { buildPreviewDevices, preview, previewRow, buildRequest, buildFixedRequest, optimize, allocate, render, renderAllocation };
 }));
