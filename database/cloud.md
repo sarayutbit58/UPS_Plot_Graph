@@ -154,3 +154,5 @@ Render was serving c13a99b. Manually deployed d958fc5 and verified Live in Edge.
 ### Evidence review tools
 
 Run database.evidence_queue.queue on the private inventory only. Review non-held records with the fewest missing facts first. For changes use independent freshly decoded snapshots. The plan's audit call now requires allowed_fields as an additional keyword mapping integer IDs to the exact approved changed field names. Keep approvals separate from the diff. Never bypass the publisher preservation checks. No remote refresh is needed for filter changes.
+
+2026-12-23: PR 14 merged as 43e01cf and manually deployed on Render. Render reported live. Edge authentication did not succeed, so authenticated production smoke remains unverified. Rollback SHA d958fc5.
