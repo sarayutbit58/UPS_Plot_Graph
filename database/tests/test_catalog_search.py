@@ -41,6 +41,277 @@ class CatalogSearchTests(unittest.TestCase):
         request.update(updates)
         return search_catalog_from_connection(self.connection, request, curve_catalog=self.curves)
 
+    def test_explore_pages_and_invalid_options(self):
+        first = self.search(mode='explore', pageSize=1, showFailed=True)
+        second = self.search(mode='explore', pageSize=1, page=2, showFailed=True)
+        self.assertGreater(first['total'], 1)
+        self.assertEqual(first['total'], second['total'])
+        self.assertEqual(first['coverage'], second['coverage'])
+        self.assertNotEqual(first['models'][0]['productId'], second['models'][0]['productId'])
+        self.assertIn(first['models'][0]['decision'], ('verified', 'potential', 'failed'))
+        counts = first['coverage']['explore']
+        self.assertEqual(first['total'] + counts['hiddenRequired'],
+                         sum(counts[key] for key in ('verified', 'potential', 'failed')))
+        self.assertEqual(0, counts['hiddenFailed'])
+        for invalid in (
+                {'policy': {'runtime': 'maybe'}}, {'plugDemand': {'IEC_C14': True}},
+                {'policy': []}, {'showFailed': 1}, {'policy': {'identity': 'off'}},
+                {'policy': {'runtime': []}}, {'plugDemand': []},
+                {'plugDemand': {'INVALID': 1}}, {'plugDemand': {'IEC_C14': 0}},
+                {'plugDemand': {'IEC_C14': 3}}, {'plugDemand': {'IEC_C14': 1.0}},
+                {'plugDemand': {'IEC_C14': 10001}, 'requiredOutlets': 10001},
+                {'policy': None}, {'plugDemand': None}):
+            with self.subTest(invalid=invalid), self.assertRaises(RecommendationInputError):
+                self.search(mode='explore', **invalid)
+        for mode in ([], {}, None, True):
+            with self.subTest(mode=mode), self.assertRaises(RecommendationInputError):
+                self.search(mode=mode)
+
+    def test_explore_legacy_response_is_unchanged(self):
+        self.assertEqual(self.search(), self.search(mode='strict'))
+        for mode in ('strict', 'nearby'):
+            result = self.search(mode=mode)
+            self.assertNotIn('explore', result['coverage'])
+            for model in result['models']:
+                for key in ('decision', 'missing', 'failed', 'skipped',
+                            'uncheckedPlugs', 'passingConfigIds'):
+                    self.assertNotIn(key, model)
+                self.assertNotIn('connectors', model['checks'])
+
+    def test_explore_boundary_and_connector_request(self):
+        request = {
+            'mode': 'explore', 'query': 'UPS-1',
+            'requiredWatts': 200, 'requiredVa': 250, 'headroomPercent': 20,
+            'requiredOutlets': 2, 'runtimeRequirementMinutes': 60,
+            'policy': {'capacityWatts': 'required', 'capacityVa': 'required',
+                       'runtime': 'allowUnknown', 'outlets': 'allowUnknown',
+                       'connectors': 'allowUnknown'},
+            'plugDemand': {'IEC_C14': 2}, 'showFailed': False,
+            'page': 1, 'pageSize': 25,
+        }
+        points = [{'loadW': 100, 'runtimeMinutes': 70},
+                  {'loadW': 200, 'runtimeMinutes': 60},
+                  {'loadW': 240, 'runtimeMinutes': 50}]
+        curve = dict(configurationId='internal', batteryConfiguration='Internal',
+                     includedPacks=[], extraPacks=[], points=points,
+                     source={'url': 'https://vendor.example/ups-1.pdf'})
+        groups = [dict(type='IEC_C13', power='battery', count=2)]
+        with patch('catalog_search._verified_rating',
+                   side_effect=lambda product, key: {'rating_w': 240, 'rating_va': 300}[key]), \
+                patch('catalog_search._verified_runtime_curves', return_value=[curve]), \
+                patch('catalog_search._verified_battery_outlet_count', return_value=2), \
+                patch('catalog_search._verified_outlet_groups', return_value=groups):
+            model = self.search(**request)['models'][0]
+            self.assertEqual('verified', model['decision'])
+            self.assertEqual('matches', model['status'])
+            self.assertEqual(240, model['checks']['capacityWatts']['required'])
+            self.assertEqual(300, model['checks']['capacityVa']['required'])
+            self.assertEqual(60, model['runtimeMinutes'])
+            self.assertEqual(['internal'], model['passingConfigIds'])
+            self.assertEqual('pass', model['checks']['connectors']['status'])
+            self.assertEqual(0, model['uncheckedPlugs'])
+            partial = self.search(**dict(request, plugDemand={'IEC_C14': 1}))['models'][0]
+            self.assertEqual(1, partial['uncheckedPlugs'])
+            self.assertTrue(any('ผ่านเฉพาะเกณฑ์ที่ตรวจ' in w for w in partial['warnings']))
+            unspecified = self.search(**dict(request, plugDemand={}))['models'][0]
+            self.assertEqual(2, unspecified['uncheckedPlugs'])
+            self.assertFalse(unspecified['checks']['connectors']['enabled'])
+            points[1]['runtimeMinutes'] = 59.99999
+            failed = self.search(**dict(request, showFailed=True))['models'][0]
+            self.assertEqual('failed', failed['decision'])
+            self.assertEqual([], failed['passingConfigIds'])
+
+    def test_explore_failure_is_not_masked_by_unknown_outlets(self):
+        self.curves[0].pop('outletGroups')
+        options = dict(mode='explore', query='UPS-1', requiredWatts=200,
+                       requiredVa=250, runtimeRequirementMinutes=0)
+        with patch('catalog_search._verified_rating',
+                   side_effect=lambda product, key: 239 if key == 'rating_w' else 300):
+            hidden = self.search(**options)
+            self.assertEqual(0, hidden['total'])
+            counts = hidden['coverage']['explore']
+            self.assertEqual(1, counts['failed'])
+            self.assertEqual(1, counts['hiddenFailed'])
+            self.assertEqual(0, counts['hiddenRequired'])
+            self.assertEqual(1, counts['byReason']['capacityWatts'])
+            self.assertEqual(1, counts['byReason']['outlets'])
+            model = self.search(**options, showFailed=True)['models'][0]
+            self.assertEqual('failed', model['decision'])
+            self.assertEqual('nearby', model['status'])
+            self.assertEqual(['capacityWatts'], model['failed'])
+            self.assertIn('outlets', model['missing'])
+            self.assertEqual(1, model['checks']['capacityWatts']['shortfall'])
+
+    def test_explore_required_gap_can_be_explicitly_revealed(self):
+        self.curves[0].pop('ratingVaVerified')
+        options = dict(mode='explore', query='UPS-1')
+        hidden = self.search(**options)
+        self.assertEqual(0, hidden['total'])
+        counts = hidden['coverage']['explore']
+        self.assertEqual(1, counts['hiddenRequired'])
+        self.assertEqual(1, counts['potential'])
+        self.assertEqual(1, counts['byReason']['capacityVa'])
+        revealed = self.search(**options, policy={'capacityVa': 'allowUnknown'})
+        model = revealed['models'][0]
+        self.assertEqual('potential', model['decision'])
+        self.assertIn('capacityVa', model['missing'])
+        self.assertEqual(0, revealed['coverage']['explore']['hiddenRequired'])
+
+    def test_required_unknown_plugs_and_load(self):
+        for extra in ({'plugDemand':{}},{'plugDemand':{'IEC_C14':1}},{'requiredVa':0,'plugDemand':{'IEC_C14':2}}):
+            r=self.search(mode='explore',query='UPS-1',policy={'connectors':'required'},**extra)
+            self.assertEqual(0,r['total'])
+            self.assertEqual(1,r['coverage']['explore']['hiddenRequired'])
+
+    def test_explore_missing_load_is_never_verified(self):
+        for watts, va, missing in ((0, 0, ['capacityWatts', 'capacityVa']),
+                                   (0, 500, ['capacityWatts']),
+                                   (400, 0, ['capacityVa'])):
+            with self.subTest(watts=watts, va=va):
+                result = self.search(mode='explore', query='UPS-1', requiredWatts=watts,
+                                     requiredVa=va, runtimeRequirementMinutes=0, policy={k:"allowUnknown" for k in missing})
+                model = result['models'][0]
+                self.assertEqual('potential', model['decision'])
+                self.assertEqual('unknown', model['status'])
+                for key in missing:
+                    self.assertIn(key, model['missing'])
+                    self.assertEqual('load_not_specified', model['checks'][key]['reason'])
+                    self.assertFalse(model['checks'][key]['enabled'])
+                self.assertEqual(0, result['coverage']['explore']['hiddenRequired'])
+
+    def test_explore_identity_is_not_optional(self):
+        with patch('catalog_search._verified_identity', return_value=False):
+            model = self.search(mode='explore', query='UPS-1')['models'][0]
+        self.assertEqual('potential', model['decision'])
+        self.assertIn('identity', model['missing'])
+        self.assertFalse(model['canOptimize'])
+
+    def test_explore_off_keeps_actual_runtime_and_warning(self):
+        options = dict(mode='explore', query='UPS-1', runtimeRequirementMinutes=60,
+                       requireRuntime=False, requireOutlets=False)
+        self.assertEqual(0, self.search(**options)['total'])
+        model = self.search(**options, policy={'runtime': 'off'})['models'][0]
+        self.assertEqual('potential', model['decision'])
+        self.assertEqual(['runtime'], model['skipped'])
+        self.assertEqual('fail', model['checks']['runtime']['status'])
+        self.assertIsNotNone(model['checks']['runtime']['available'])
+        self.assertTrue(model['checks']['outlets']['enabled'])
+        self.assertTrue(any('runtime' in warning for warning in model['warnings']))
+
+    def test_explore_runtime_gap_reasons_and_policy(self):
+        options = dict(mode='explore', query='UPS-1', requiredWatts=50, requiredVa=62.5)
+        result = self.search(**options)
+        model = result['models'][0]
+        self.assertEqual('potential', model['decision'])
+        self.assertEqual('load_below_curve_range', model['checks']['runtime']['reason'])
+        self.assertEqual([], model['passingConfigIds'])
+        hidden = self.search(**options, policy={'runtime': 'required'})
+        self.assertEqual(1, hidden['coverage']['explore']['hiddenRequired'])
+        self.assertEqual(0, hidden['total'])
+        self.curves[0].pop('batteryConfigurations')
+        missing = self.search(**options)['models'][0]
+        self.assertEqual('missing_runtime_curve', missing['checks']['runtime']['reason'])
+        skipped = self.search(**options, policy={'runtime': 'off'})['models'][0]
+        self.assertEqual(['runtime'], skipped['skipped'])
+        self.assertEqual('unknown', skipped['checks']['runtime']['status'])
+
+    def test_explore_complete_and_partial_connector_evidence(self):
+        options = dict(mode='explore', query='UPS-1', plugDemand={'IEC_C14': 2},
+                       showFailed=True)
+        groups = [dict(type='IEC_C13', power='battery', count=1)]
+        with patch('catalog_search._verified_outlet_groups', return_value=groups), \
+                patch('catalog_search._verified_battery_outlet_count', return_value=2):
+            partial = self.search(**options)['models'][0]
+            self.assertEqual('unknown', partial['checks']['connectors']['status'])
+            self.assertEqual('potential', partial['decision'])
+            hidden = self.search(**options, policy={'connectors': 'required'})
+            self.assertEqual(1, hidden['coverage']['explore']['hiddenRequired'])
+            groups.append(dict(type='IEC_C19', power='battery', count=1))
+            import catalog_search
+            original = catalog_search._apply_manufacturer_curves
+            def complete_inventory(inventory, curves):
+                original(inventory, curves)
+                for product in inventory:
+                    product['outlet_count'] = 2
+            with patch('catalog_search._apply_manufacturer_curves', side_effect=complete_inventory):
+                model = self.search(**options)['models'][0]
+            self.assertEqual('failed', model['decision'])
+            self.assertEqual(['connectors'], model['failed'])
+            self.assertEqual(1, model['checks']['connectors']['shortfall'])
+
+    def test_explore_surge_outlets_cannot_cover_backup_demand(self):
+        groups = [dict(type='IEC_C13', power='battery', count=1),
+                  dict(type='IEC_C13', power='surge', count=1)]
+        with patch('catalog_search._verified_outlet_groups', return_value=groups), \
+                patch('catalog_search._verified_battery_outlet_count', return_value=1):
+            model = self.search(mode='explore', query='UPS-1', showFailed=True,
+                                plugDemand={'IEC_C14': 2})['models'][0]
+        self.assertEqual('failed', model['decision'])
+        self.assertIn('outlets', model['failed'])
+        self.assertNotEqual('pass', model['checks']['connectors']['status'])
+
+    def test_explore_configurations_are_evaluated_individually(self):
+        def configuration(identifier, value, start=100):
+            return dict(configurationId=identifier, batteryConfiguration=identifier,
+                        includedPacks=[], extraPacks=[],
+                        points=[{'loadW': start, 'runtimeMinutes': value},
+                                {'loadW': 700, 'runtimeMinutes': value}],
+                        source={'url': 'https://vendor.example/ups-1.pdf'})
+
+        options = dict(mode='explore', query='UPS-1', requiredWatts=200,
+                       requiredVa=250, runtimeRequirementMinutes=60)
+        curves = [configuration('A', 40), configuration('B', 70)]
+        with patch('catalog_search._verified_runtime_curves', return_value=curves):
+            model = self.search(**options)['models'][0]
+            self.assertEqual(['B'], model['passingConfigIds'])
+            self.assertEqual('verified', model['decision'])
+            self.assertIsNone(model['runtimeMinutes'])
+            self.assertEqual([40, 70], [c['runtimeMinutes'] for c in model['batteryConfigurations']])
+            curves[1] = configuration('B', 70, 240)
+            model = self.search(**options)['models'][0]
+            self.assertEqual('potential', model['decision'])
+            self.assertEqual([], model['passingConfigIds'])
+            self.assertIn('runtime', model['missing'])
+            curves[:] = [configuration('A', 40)]
+            curves[0]['points'][-1]['loadW'] = 150
+            model = self.search(**options)['models'][0]
+            self.assertEqual('load_above_curve_range', model['checks']['runtime']['reason'])
+
+    def test_explore_budget_and_filter_counts_precede_decisions(self):
+        result = self.search(mode='explore', maxPriceTHB=9500, showFailed=True)
+        self.assertEqual(['UPS-1', 'UPS-TOO-SMALL'], [m['model'] for m in result['models']])
+        self.assertEqual(9000.0, result['models'][0]['price']['amount'])
+        counts = result['coverage']['explore']
+        self.assertEqual(2, sum(counts[k] for k in ('verified', 'potential', 'failed')))
+        self.connection.execute("UPDATE price_offers SET vat_treatment='unknown'")
+        result = self.search(mode='explore', maxPriceTHB=9500, query='UPS-1')
+        self.assertEqual(0, result['total'])
+        self.assertEqual(1, result['coverage']['budgetExcludedUnknownPrice'])
+        self.assertEqual(0, result['coverage']['budgetExcludedOverPrice'])
+        self.assertEqual({}, result['coverage']['explore']['byReason'])
+        result = self.search(mode='explore', manufacturer='No such vendor')
+        self.assertEqual(0, sum(result['coverage']['explore'][k]
+                                for k in ('verified', 'potential', 'failed')))
+
+    def test_explore_sort_order_and_counts_are_independent_of_page(self):
+        self.curves[1].pop('outletGroups')
+        options = dict(mode='explore', showFailed=True)
+        full = self.search(**options)
+        rank = {'verified': 0, 'potential': 1, 'failed': 2}
+        keys = [(rank[m['decision']], len(m['missing'])) for m in full['models']]
+        self.assertEqual(sorted(keys), keys)
+        self.assertEqual({0, 1, 2}, {item[0] for item in keys})
+        ids = []
+        for page in range(1, full['total'] + 1):
+            result = self.search(**options, page=page, pageSize=1)
+            self.assertEqual(full['coverage'], result['coverage'])
+            ids.append(result['models'][0]['productId'])
+        self.assertEqual([m['productId'] for m in full['models']], ids)
+        self.assertEqual(len(ids), len(set(ids)))
+        encoded = json.dumps(full).casefold()
+        for secret in ('synthetic/', 'source_locator', 'dealer', 'estimated_cost', 'price_offers'):
+            self.assertNotIn(secret, encoded)
+
     def test_exact_only_returns_required_dimensions_passing(self):
         result = self.search()
         self.assertGreater(result['total'], 0)

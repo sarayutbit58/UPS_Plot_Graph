@@ -86,6 +86,16 @@ class CloudApiTests(unittest.TestCase):
         self.assertEqual(403, self.request(**{'X-Forwarded-Proto': 'http'})[0])
         self.assertEqual(200, self.request(Origin='https://localhost')[0])
 
+    def test_explore_requires_auth_and_valid_mode(self):
+        url = '/api/catalog/search'
+        body = '{"mode":"explore","requiredWatts":200,"requiredVa":250}'
+        self.assertEqual(401, self.request('POST', url, body, Authorization=None)[0])
+        self.assertEqual(400, self.request('POST', url, '{"mode":[]}')[0])
+        status, _, data = self.request('POST', url, body)
+        self.assertEqual(200, status)
+        self.assertIn('explore', json.loads(data)['coverage'])
+        self.assertNotIn(b'SYNTHETIC/', data)
+
     def test_auth_before_catalog_and_no_private_source_paths(self):
         status, _, body = self.request('POST', '/api/catalog/search', '{}')
         self.assertEqual(200, status)

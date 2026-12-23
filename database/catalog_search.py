@@ -17,12 +17,16 @@ try:
         _verified_battery_outlet_count, _verified_runtime_curve, _verified_runtime_curves, _verified_rating,
         _verified_identity, _verified_outlet_groups)
     from .price_policy import _price_comparison_basis
+    from .search_policy import DEFAULTS, classify, connector_check
+    from .allocation_engine import CONNECTOR_OUTLETS
 except ImportError:
     from recommendation_engine import (RecommendationInputError, _build_inventory,
         _apply_manufacturer_curves, _read_curve_catalog, _interpolate_runtime,
         _verified_battery_outlet_count, _verified_runtime_curve, _verified_runtime_curves, _verified_rating,
         _verified_identity, _verified_outlet_groups)
     from price_policy import _price_comparison_basis
+    from search_policy import DEFAULTS, classify, connector_check
+    from allocation_engine import CONNECTOR_OUTLETS
 
 
 def _number(request, key, default, minimum, maximum=None, integer=False):
@@ -105,10 +109,11 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
     if not isinstance(request, dict):
         raise RecommendationInputError('Request body must be a JSON object')
     mode = request.get('mode', 'strict')
-    if mode not in {'strict', 'nearby'}:
-        raise RecommendationInputError('mode must be strict or nearby')
+    if not isinstance(mode, str) or mode not in {'strict', 'nearby', 'explore'}:
+        raise RecommendationInputError('mode must be strict, nearby or explore')
+    explore = mode == 'explore'
     expansion = request.get('expansion', 'any')
-    if expansion not in {'any', 'supported'}:
+    if not isinstance(expansion, str) or expansion not in {'any', 'supported'}:
         raise RecommendationInputError('expansion must be any or supported')
     query = request.get('query', '')
     manufacturer = request.get('manufacturer', '')
@@ -117,6 +122,20 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
     required_w = _number(request, 'requiredWatts', 0, 0)
     required_va = _number(request, 'requiredVa', 0, 0)
     outlets = _number(request, 'requiredOutlets', 0, 0, integer=True)
+    if explore:
+        policy = request.get('policy', {})
+        demand = request.get('plugDemand', {})
+        show_failed = _boolean(request, 'showFailed', False)
+        if not isinstance(policy, dict) or any(
+                key not in DEFAULTS or value not in ('required', 'allowUnknown', 'off')
+                for key, value in policy.items()):
+            raise RecommendationInputError('Invalid policy')
+        if not isinstance(demand, dict) or any(
+                key not in CONNECTOR_OUTLETS or type(value) is not int
+                or not 1 <= value <= 10000 for key, value in demand.items()
+        ) or sum(demand.values()) > outlets:
+            raise RecommendationInputError('Invalid plugDemand')
+        unchecked_plugs = outlets - sum(demand.values())
     runtime = _number(request, 'runtimeRequirementMinutes', 0, 0)
     headroom = _number(request, 'headroomPercent', 20, 0, 50)
     if not all(math.isfinite(value * (1 + headroom / 100)) for value in (required_w, required_va)):
@@ -144,6 +163,12 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
                 'runtimeCurveKnown': 0, 'optimizerEligible': 0,
                 'matches': 0, 'nearby': 0, 'unknown': 0,
                 'budgetExcludedUnknownPrice': 0, 'budgetExcludedOverPrice': 0}
+    if explore:
+        explore_counts = {
+            'verified': 0, 'potential': 0, 'failed': 0,
+            'hiddenRequired': 0, 'hiddenFailed': 0, 'byReason': {},
+        }
+        coverage['explore'] = explore_counts
     rows = []
     for product in inventory:
         rating_w = _verified_rating(product, 'rating_w')
@@ -174,6 +199,9 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
         if has_unverified_bundle(product):
             price = None
             price_reason = 'bundle_identity_unverified'
+            if explore:
+                identity_verified = False
+                can_optimize = False
         if budget is not None:
             if price is None:
                 coverage['budgetExcludedUnknownPrice'] += 1
@@ -208,21 +236,82 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
         }
         checks['capacityWatts']['enabled'] = required_w > 0
         checks['capacityVa']['enabled'] = required_va > 0
-        checks['outlets']['enabled'] = require_outlets and outlets > 0
-        checks['runtime']['enabled'] = require_runtime and runtime > 0
-        active = [v for v in checks.values() if v['enabled']]
+        checks['outlets']['enabled'] = (explore or require_outlets) and outlets > 0
+        checks['runtime']['enabled'] = (explore or require_runtime) and runtime > 0
+        if explore:
+            groups = _verified_outlet_groups(product) or []
+            # A partial list, a generic outlet type, or an unclassified power
+            # group cannot establish that a particular connector is absent.
+            known_types = set(CONNECTOR_OUTLETS.values())
+            complete_groups = (
+                bool(groups) and backed_outlets is not None
+                and product['outlet_count'] is not None
+                and sum(group['count'] for group in groups) == product['outlet_count']
+                and sum(group['count'] for group in groups
+                        if group['power'] == 'battery') == backed_outlets
+                and all(group['power'] in ('battery', 'surge')
+                        and (group['power'] != 'battery' or group['type'] in known_types)
+                        for group in groups)
+            )
+            checks['connectors'] = connector_check(
+                demand, groups, CONNECTOR_OUTLETS, complete=complete_groups)
+            passing_ids = [
+                item['configurationId'] for item, value in zip(curves, config_minutes)
+                if runtime > 0 and value is not None and value >= runtime
+            ]
+            # Do not let the legacy floating-point tolerance certify a
+            # runtime below the requested value.
+            if runtime > 0 and runtime_available is not None and not passing_ids:
+                checks['runtime']['status'] = 'fail'
+                checks['runtime']['shortfall'] = runtime - runtime_available
+            if unchecked_plugs and policy.get('connectors') == 'required' and checks['connectors']['status'] != 'fail':
+                checks['connectors'].update(enabled=True, status='unknown', required=outlets,
+                                            available=None, shortfall=None, reason='connector_coverage_incomplete')
+            verdict = classify(checks, policy, identity_verified, show_failed)
+            for key in ('capacityWatts', 'capacityVa'):
+                if not checks[key]['enabled']:
+                    checks[key]['reason'] = 'load_not_specified'
+                    verdict['missing'].append(key)
+                    if verdict['decision'] != 'failed':
+                        verdict['decision'] = 'potential'
+                        if policy.get(key, DEFAULTS[key]) == 'required':
+                            verdict['visible'] = False
+            decision = verdict['decision']
+            explore_counts[decision] += 1
+            reasons = explore_counts['byReason']
+            for key in dict.fromkeys(verdict['missing'] + verdict['failed'] + verdict['skipped']):
+                reasons[key] = reasons.get(key, 0) + 1
+            status = {'verified': 'matches', 'potential': 'unknown', 'failed': 'nearby'}[decision]
+            coverage[status] += 1
+            if not verdict['visible']:
+                hidden = 'hiddenFailed' if decision == 'failed' else 'hiddenRequired'
+                explore_counts[hidden] += 1
+                continue
+        active = [v for k,v in checks.items() if v['enabled'] and (not explore or policy.get(k) != 'off')]
         failures = [v for v in active if v['status'] == 'fail']
         unknowns = [v for v in active if v['status'] == 'unknown']
         if not identity_verified:
             unknowns.append({'status': 'unknown', 'reason': 'identity_unverified'})
         deficits = [v['shortfall'] / v['required'] * 100 for v in failures]
-        status = 'unknown' if unknowns else 'nearby' if failures else 'matches'
-        coverage[status] += 1
-        if mode == 'strict' and status != 'matches':
-            continue
-        if mode == 'nearby' and (unknowns and not include_unknown or any(d > tolerance + 1e-9 for d in deficits)):
-            continue
+        if not explore:
+            status = 'unknown' if unknowns else 'nearby' if failures else 'matches'
+            coverage[status] += 1
+            if mode == 'strict' and status != 'matches':
+                continue
+            if mode == 'nearby' and (unknowns and not include_unknown or any(d > tolerance + 1e-9 for d in deficits)):
+                continue
         warnings = []
+        if explore:
+            if unchecked_plugs:
+                warnings.append(
+                    f'ผ่านเฉพาะเกณฑ์ที่ตรวจ · ยังไม่ได้ตรวจชนิดหัวปลั๊ก {unchecked_plugs} หัว')
+            if not required_w or not required_va:
+                warnings.append('ยังระบุโหลด W/VA ไม่ครบ จึงไม่สามารถยืนยันผลได้')
+            for key in verdict['skipped']:
+                warning = f'ไม่ได้ใช้เกณฑ์ {key} ในการคัดกรอง'
+                if checks[key]['status'] == 'fail':
+                    warning += ' · ค่าที่ตรวจพบต่ำกว่าความต้องการ'
+                warnings.append(warning)
         if not identity_verified:
             warnings.append('Product identity has not been verified against a manufacturer SKU.')
         if unknowns:
@@ -248,7 +337,7 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
             },
             'outletCount': product['outlet_count'],
             'batteryBackupOutletCount': backed_outlets,
-            'outletGroups': _verified_outlet_groups(product),
+            'outletGroups': groups if explore else _verified_outlet_groups(product),
             'lifecycleObservations': [
                 observation for value in product['lifecycle_observations']
                 if (observation := _lifecycle_observation(value, product.get('manufacturer'),
@@ -277,7 +366,14 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
         capacity_fit = sum(abs(checks[key]['available'] - checks[key]['required']) / checks[key]['required']
                            for key in ('capacityWatts', 'capacityVa')
                            if checks[key]['enabled'] and checks[key]['available'] is not None)
-        rows.append((len(unknowns), len(failures), sum(deficits), capacity_fit, row))
+        if explore:
+            row.update({key: value for key, value in verdict.items() if key != 'visible'})
+            row['uncheckedPlugs'] = unchecked_plugs
+            row['passingConfigIds'] = passing_ids
+            rank = {'verified': 0, 'potential': 1, 'failed': 2}[decision]
+            rows.append((rank, len(verdict['missing']), 0, capacity_fit, row))
+        else:
+            rows.append((len(unknowns), len(failures), sum(deficits), capacity_fit, row))
     rows.sort(key=lambda item: (item[0], item[1], item[2], item[3],
                                item[4]['manufacturer'] or '', item[4]['model'] or '', item[4]['productId']))
     return {'dataset': dataset,
@@ -288,7 +384,9 @@ def search_catalog_from_connection(connection, request, curve_catalog=None):
                 'requiredOutlets': outlets, 'runtimeRequirementMinutes': runtime,
                 'headroomPercent': headroom, 'requireRuntime': require_runtime,
                 'requireOutlets': require_outlets, 'includeUnknown': include_unknown,
-                'nearbyTolerancePercent': tolerance, 'mode': mode, 'maxPriceTHB': budget}}
+                'nearbyTolerancePercent': tolerance, 'mode': mode, 'maxPriceTHB': budget,
+                **({'policy': {**DEFAULTS, **policy}, 'showFailed': show_failed,
+                    'plugDemand': demand} if explore else {})}}
 
 
 def search_catalog(database_path, request, curve_catalog=None):

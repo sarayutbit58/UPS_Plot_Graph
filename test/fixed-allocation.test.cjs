@@ -205,6 +205,7 @@ test('Enterprise run sends fixed fleet and does not call optimizer in fixed mode
                 deviceAllocations: [{ name: 'Server' }], unassignedDevices: [], upsUtilization: [], outletAllocations: [] };
         }, async optimize() { optimizerCalls++; }, renderAllocation() {} },
     });
+    vm.runInContext(html.slice(html.indexOf('function readCatalogDevices()'), html.indexOf('function plugDemandOf(')), context);
     await vm.runInContext(`(${source})`, context)();
     assert.equal(optimizerCalls, 0);
     assert.ok(sent, 'fixed allocation receives a request');
@@ -236,6 +237,7 @@ test('switching mode while a request is pending discards its stale result', asyn
         readPlugGroups() { return [{ connector: null, count: '1' }]; }, catalogSelection: selected,
         UPSOptimization: { ...optimization, allocate() { return fixedResponse; }, optimize() { return automaticResponse; },
             renderAllocation() { renders.push('fixed'); }, render() { renders.push('automatic'); } } });
+    vm.runInContext(html.slice(html.indexOf('function readCatalogDevices()'), html.indexOf('function plugDemandOf(')), context);
     vm.runInContext(source, context);
     const pendingFixed = context.runScenarioOptimization();
     elements.allocationModeFixed.checked = false;

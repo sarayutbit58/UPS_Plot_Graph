@@ -23,13 +23,14 @@
         if (!Number.isSafeInteger(outlets)) throw new Error('จำนวนเต้ารับต้องเป็นจำนวนเต็ม');
         const page = number(filters.page === undefined ? 1 : filters.page, 'หน้า', 1);
         if (!Number.isSafeInteger(page)) throw new Error('เลขหน้าต้องเป็นจำนวนเต็ม');
-        if (!['strict', 'nearby'].includes(filters.mode)) throw new Error('เลือกรูปแบบการค้นหา');
+        if (!['strict', 'nearby', 'explore'].includes(filters.mode)) throw new Error('เลือกรูปแบบการค้นหา');
         const request = {
             query: String(filters.query || '').trim().slice(0, 160),
             manufacturer: String(filters.manufacturer || '').trim().slice(0, 120),
             mode: filters.mode,
             headroomPercent: number(filters.headroomPercent, 'กำลังสำรอง %', 0, 50),
-            nearbyTolerancePercent: number(filters.nearbyTolerancePercent, 'ช่วงใกล้เคียง %', 0, 50),
+            nearbyTolerancePercent: filters.mode === 'explore' ? 0
+                : number(filters.nearbyTolerancePercent, 'ช่วงใกล้เคียง %', 0, 50),
             expansion: filters.expansion === 'supported' ? 'supported' : 'any',
             requireRuntime: Boolean(filters.requireRuntime),
             requireOutlets: Boolean(filters.requireOutlets),
@@ -40,6 +41,15 @@
         };
         if (filters.maxPriceTHB !== undefined && String(filters.maxPriceTHB).trim() !== '') {
             request.maxPriceTHB = number(filters.maxPriceTHB, 'งบต่อ UPS ไม่รวม VAT', Number.MIN_VALUE);
+        }
+        if (filters.mode === 'explore') {
+            request.policy = { ...filters.policy };
+            request.showFailed = filters.showFailed === true;
+            request.plugDemand = { ...load.plugDemand };
+            delete request.requireRuntime;
+            delete request.requireOutlets;
+            delete request.includeUnknown;
+            delete request.nearbyTolerancePercent;
         }
         return request;
     }
@@ -117,6 +127,8 @@
             throw new Error('เชื่อมต่อฐานข้อมูลไม่ได้ กรุณาตรวจการเชื่อมต่อแล้วค้นหาใหม่');
         }
         if (response.status === 401) throw new Error('กรุณาเข้าสู่ระบบเว็บนี้ก่อนค้นหาฐานข้อมูล');
+        if (response.status === 429) throw new Error('ค้นหาถี่เกินไป กรุณารอสักครู่แล้วลองใหม่');
+        if (response.status === 503) throw new Error('บริการค้นหายังไม่พร้อม กรุณารอสักครู่แล้วลองใหม่');
         if (response.status === 404) throw new Error('เว็บนี้ยังไม่ได้เชื่อม Catalog API กรุณาเปิด URL ของบริการที่เชื่อม Turso');
         const payload = await response.json().catch(() => null);
         if (!response.ok || !payload || !Array.isArray(payload.models)) {
@@ -130,12 +142,31 @@
             : Number(value).toLocaleString('th-TH', { maximumFractionDigits: 6 });
     }
 
+    const evidenceLabels = {
+        capacityWatts: 'กำลัง W', capacityVa: 'กำลัง VA', outlets: 'ช่อง Battery Backup',
+        runtime: 'Runtime นาที', connectors: 'ชนิดหัวปลั๊ก', identity: 'รหัสรุ่น',
+        load_not_specified: 'ยังไม่ได้ระบุโหลด', requiredWatts: 'โหลด W', requiredVa: 'โหลด VA',
+        missing_runtime_curve: 'ไม่มีกราฟ Runtime ที่ยืนยัน',
+        load_below_curve_range: 'โหลดต่ำกว่าช่วงกราฟผู้ผลิต',
+        load_above_curve_range: 'โหลดสูงกว่าช่วงกราฟผู้ผลิต',
+        connector_coverage_incomplete: 'หลักฐานชนิดช่องสำรองไฟยังไม่ครบ',
+    };
+
+    function evidenceLabel(key) {
+        return Object.prototype.hasOwnProperty.call(evidenceLabels, key) ? evidenceLabels[key] : String(key);
+    }
+
     function describeCheck(key, check, model) {
-        const labels = { capacityWatts: 'กำลัง W', capacityVa: 'กำลัง VA', outlets: 'ช่อง Battery Backup', runtime: 'Runtime นาที' };
+        const skipped = Array.isArray(model.skipped) && model.skipped.includes(key);
         const states = { pass: 'ผ่าน', fail: 'ไม่ผ่าน', unknown: 'ไม่ทราบ' };
-        let text = labels[key] + ': ' + (check.enabled ? states[check.status] : 'ไม่ได้ใช้กรอง');
+        let text = evidenceLabel(key) + ': ' + (check.enabled && !skipped
+            ? states[check.status] || 'ไม่ทราบ' : 'ไม่ได้ใช้กรอง');
+        if (skipped && check.status === 'fail') text += ' · ค่าจริงไม่ผ่าน';
         text += ' · มี ' + showNumber(check.available) + ' / ต้องการ ' + showNumber(check.required);
-        if (check.enabled && check.status === 'fail') text += ' · ขาด ' + showNumber(check.shortfall);
+        if ((check.enabled || skipped) && check.status === 'fail') {
+            text += ' · ขาด ' + showNumber(check.shortfall);
+        }
+        if (check.reason) text += ' · ' + evidenceLabel(check.reason);
         if (key === 'runtime' && check.status === 'unknown' && model.runtimeLoadRangeWatts) {
             text += ' · กราฟรองรับโหลด ' + showNumber(model.runtimeLoadRangeWatts.minimum)
                 + '–' + showNumber(model.runtimeLoadRangeWatts.maximum) + ' W';
@@ -192,7 +223,78 @@
         } catch (_) { return false; }
     }
 
-    function renderConfiguration(model, config, title, selection, onChange, onError) {
+    function runtimeView(minutes, assumptions, watts, calculate) {
+        if (Number.isFinite(minutes) && minutes > 0) return { kind: 'manufacturer', minutes };
+        const { ah, voltage, efficiency, confirmed } = assumptions || {};
+        if (confirmed === true && typeof calculate === 'function'
+                && [ah, voltage, efficiency, watts].every(n => Number.isFinite(n) && n > 0)
+                && efficiency >= 50 && efficiency <= 100) {
+            const value = calculate(ah, voltage, efficiency, watts);
+            if (Number.isFinite(value) && value > 0) return { kind: 'estimated', minutes: value };
+        }
+        return { kind: 'unknown', minutes: null };
+    }
+
+    function renderEstimate(model, config, watts) {
+        const details = node('details', 'mt-3 rounded-lg border border-slate-200 p-3');
+        details.appendChild(node('summary', 'cursor-pointer text-sm font-semibold', 'ทดลองประมาณเวลา'));
+        details.appendChild(node('p', 'field-help',
+            'ใช้เฉพาะรุ่นและชุดนี้ที่โหลด ' + showNumber(watts) + ' W · ค่าประมาณไม่ใช้ตัดสินผลหรือจัดสรร'));
+        const fields = {};
+        const output = node('p', 'text-sm text-amber-800 mt-2', '');
+        output.setAttribute('aria-live', 'polite');
+        const confirmation = node('input', 'w-5 h-5');
+        confirmation.type = 'checkbox';
+        const scope = String(model.productId) + ' · ' + String(config.id);
+        for (const [key, caption] of [['ah', 'Ah รวมของแบงก์'], ['voltage', 'แรงดันระบบ (V)'],
+                ['efficiency', 'ประสิทธิภาพ 50–100%']]) {
+            const label = node('label', 'field-label mt-2', caption);
+            const input = node('input', 'w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg');
+            input.type = 'number';
+            input.step = 'any';
+            input.min = key === 'efficiency' ? '50' : '0';
+            if (key === 'efficiency') input.max = '100';
+            input.setAttribute('aria-label', caption + ' · ' + scope);
+            input.setAttribute('autocomplete', 'off');
+            input.addEventListener('input', () => {
+                confirmation.checked = false;
+                output.textContent = '';
+            });
+            fields[key] = input;
+            label.appendChild(input);
+            details.appendChild(label);
+        }
+        const confirmLabel = node('label', 'flex items-center gap-2 min-h-[44px] text-sm');
+        confirmation.setAttribute('aria-label', 'ยืนยันสมมติฐาน · ' + scope);
+        confirmLabel.appendChild(confirmation);
+        confirmLabel.appendChild(node('span', '', 'ยืนยันสมมติฐานสำหรับรุ่นและชุดแบตเตอรี่นี้'));
+        details.appendChild(confirmLabel);
+        details.appendChild(output);
+        confirmation.addEventListener('change', () => {
+            output.textContent = '';
+            if (!confirmation.checked) return;
+            const assumptions = { confirmed: true, ah: Number(fields.ah.value),
+                voltage: Number(fields.voltage.value), efficiency: Number(fields.efficiency.value) };
+            const view = runtimeView(config.runtimeMinutes, assumptions, watts,
+                globalThis.UPScalculations?.calculateRuntimeMinutes);
+            output.textContent = view.kind === 'estimated'
+                ? 'ประมาณจากค่าที่กรอก ' + showNumber(view.minutes) + ' นาที · '
+                    + showNumber(assumptions.ah) + ' Ah · ' + showNumber(assumptions.voltage)
+                    + ' V · ' + showNumber(assumptions.efficiency) + '%'
+                : 'ตรวจสอบ Ah แรงดัน ประสิทธิภาพ และโหลดที่มากกว่า 0 W';
+        });
+        return details;
+    }
+
+    function canPreview(model) {
+        if (model.decision === 'failed' || model.failed?.length) return false;
+        return Number.isSafeInteger(model.productId) && model.productId > 0
+            && model.identityVerified === true && model.hasSourceConflicts === false
+            && model.ratingsVerified?.watts === true && model.ratingsVerified?.va === true
+            && [model.ratings?.watts, model.ratings?.va].every(n => Number.isFinite(n) && n > 0);
+    }
+
+    function renderConfiguration(model, config, title, selection, onChange, onError, watts) {
         const configId = config ? config.id : null;
         const configLabel = config ? String(config.label || config.id) : 'ยังไม่มีชุดแบตเตอรี่ที่ยืนยัน';
         const labelText = title + ' · ' + configLabel;
@@ -200,9 +302,21 @@
         const label = node('label', 'flex items-center gap-2 min-h-[44px] cursor-pointer text-sm text-slate-700');
         const checkbox = node('input', 'w-5 h-5');
         checkbox.type = 'checkbox';
+        const explore = Boolean(model.decision);
+        const runtimeRequired = model.checks?.runtime?.enabled === true
+            && model.checks.runtime.required > 0;
+        const passing = Array.isArray(model.passingConfigIds) && model.passingConfigIds.includes(configId);
+        checkbox.disabled = explore && (!config || model.decision !== 'verified'
+            || model.identityVerified !== true || model.canOptimize !== true
+            || (runtimeRequired && (!passing || !Number.isFinite(config.runtimeMinutes)
+                || config.runtimeMinutes <= 0)));
         checkbox.checked = selection.has(model.productId, configId);
         checkbox.setAttribute('aria-label', 'เลือก ' + labelText);
         checkbox.addEventListener('change', () => {
+            if (checkbox.disabled) {
+                checkbox.checked = selection.has(model.productId, configId);
+                return;
+            }
             try {
                 selection.toggle(model.productId, configId, labelText, checkbox.checked);
                 onChange();
@@ -212,16 +326,37 @@
             }
         });
         label.appendChild(checkbox);
-        label.appendChild(node('span', '', config ? configLabel : 'เลือกเพื่อตรวจข้อมูลที่ขาด'));
+        label.appendChild(node('span', '', config ? configLabel
+            : explore ? 'ยังไม่มีชุดแบตเตอรี่ที่ยืนยัน' : 'เลือกเพื่อตรวจข้อมูลที่ขาด'));
         item.appendChild(label);
         if (!config) {
             item.appendChild(node('p', 'text-sm text-amber-800', 'ยังไม่มีข้อมูลชุดแบตเตอรี่และกราฟ Runtime ที่ยืนยันสำหรับจัดสรร'));
+            if (explore && Number.isFinite(watts) && watts > 0) {
+                item.appendChild(renderEstimate(model, {id:'manual',runtimeMinutes:null}, watts));
+            }
             return item;
         }
-        const runtime = typeof config.runtimeMinutes === 'number' && Number.isFinite(config.runtimeMinutes)
-            && config.runtimeMinutes >= 0 ? config.runtimeMinutes : null;
+        const view = runtimeView(config.runtimeMinutes);
         item.appendChild(node('p', 'text-sm text-slate-600',
-            'Runtime ที่โหลดปัจจุบัน: ' + (runtime === null ? 'ไม่ทราบ' : showNumber(runtime) + ' นาที')));
+            'Runtime ที่โหลดปัจจุบัน: ' + (view.kind === 'manufacturer'
+                ? showNumber(view.minutes) + ' นาที · จากกราฟผู้ผลิต' : 'ไม่ทราบ · ไม่มีข้อมูล')));
+        const range = config.runtimeLoadRangeWatts || config.loadRangeWatts
+            || (model.batteryConfigurations?.length === 1 ? model.runtimeLoadRangeWatts : null);
+        if (range && Number.isFinite(range.minimum) && Number.isFinite(range.maximum)) {
+            item.appendChild(node('p', 'text-sm text-slate-600',
+                'ช่วงโหลดกราฟ ' + showNumber(range.minimum) + '–' + showNumber(range.maximum) + ' W'));
+        }
+        if (explore && runtimeRequired) {
+            item.appendChild(node('p', passing ? 'text-sm text-green-700' : 'text-sm text-amber-800',
+                passing ? 'ชุดนี้ผ่าน Runtime ที่โหลดรวม' : 'ชุดนี้ยังไม่ผ่านการยืนยัน Runtime ที่โหลดรวม'));
+        }
+        if (explore && checkbox.disabled) {
+            item.appendChild(node('p', 'text-sm text-amber-800',
+                'ยังเลือกชุดนี้เพื่อยืนยันไม่ได้ ต้องตรวจหลักฐานและโหลดจริงต่อเครื่อง'));
+        }
+        if (view.kind === 'unknown' && Number.isFinite(watts) && watts > 0) {
+            item.appendChild(renderEstimate(model, config, watts));
+        }
         if (!Array.isArray(config.extraPacks)) {
             item.appendChild(node('p', 'text-sm text-amber-800 mt-1', 'รายการและราคาแบตเตอรี่เสริมยังไม่ยืนยัน'));
         } else if (config.extraPacks.length) {
@@ -235,11 +370,16 @@
         return item;
     }
 
-    function render(target, result, selection, onChange, onError) {
+    function render(target, result, selection, onChange, onError, onPreview = null) {
         target.replaceChildren();
         if (!result.models.length) {
             target.appendChild(node('p', 'rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800',
-                'ไม่มีรุ่นตรงกับตัวกรองนี้ ลองโหมดใกล้เคียง เปิดแสดงข้อมูลไม่ครบ หรือปรับตัวกรอง แล้วค้นหาอีกครั้ง'));
+                result.coverage?.explore
+                    ? 'ไม่มีรายการที่แสดงได้ตามเกณฑ์นี้ · ซ่อนเพราะขาดหลักฐาน '
+                        + showNumber(result.coverage.explore.hiddenRequired)
+                        + ' รายการ · ซ่อนเพราะไม่ผ่าน ' + showNumber(result.coverage.explore.hiddenFailed)
+                        + ' รายการ'
+                    : 'ไม่มีรุ่นตรงกับตัวกรองนี้ ลองโหมดใกล้เคียง เปิดแสดงข้อมูลไม่ครบ หรือปรับตัวกรอง แล้วค้นหาอีกครั้ง'));
             return;
         }
         const statuses = { matches: 'ผ่านตัวกรองที่เปิดใช้', nearby: 'ใกล้เคียง · มีข้อไม่ผ่าน', unknown: 'ข้อมูลยังไม่ครบ' };
@@ -278,11 +418,28 @@
             const heading = node('div', 'min-w-0');
             heading.appendChild(node('h4', 'font-semibold text-slate-800 break-words', title));
             if (model.sku && model.sku !== model.model) heading.appendChild(node('p', 'text-xs text-slate-500 mt-1', 'SKU ' + model.sku));
-            heading.appendChild(node('p', model.status === 'matches' ? 'text-sm text-green-700 mt-1' : 'text-sm text-amber-800 mt-1', statuses[model.status]));
+            const decisions = { verified: model.uncheckedPlugs > 0 ? 'ผ่านเฉพาะเกณฑ์ที่ตรวจ' : 'ผ่านเกณฑ์ที่ตรวจ',
+                potential: 'อาจใช้ได้ · ต้องตรวจเพิ่ม', failed: 'ไม่ผ่าน' };
+            const statusLabel = decisions[model.decision] || statuses[model.status] || 'ข้อมูลยังไม่ครบ';
+            const passed = model.decision ? model.decision === 'verified' : model.status === 'matches';
+            heading.appendChild(node('p', passed ? 'text-sm text-green-700 mt-1'
+                : model.decision === 'failed' ? 'text-sm text-red-700 mt-1' : 'text-sm text-amber-800 mt-1', statusLabel));
+            for (const [key, caption] of [['failed', 'ไม่ผ่าน'], ['missing', 'ขาดข้อมูล'], ['skipped', 'ไม่ได้ใช้กรอง']]) {
+                if (Array.isArray(model[key]) && model[key].length) {
+                    heading.appendChild(node('p', 'text-sm text-amber-800 mt-1',
+                        caption + ' · ' + model[key].map(evidenceLabel).join(', ')));
+                }
+            }
+            if (model.uncheckedPlugs > 0) {
+                heading.appendChild(node('p', 'text-sm text-amber-800 mt-1',
+                    'ไม่ได้ตรวจชนิดหัวปลั๊ก ' + showNumber(model.uncheckedPlugs) + ' หัว'));
+            }
             top.appendChild(heading); card.appendChild(top);
             const checks = node('ul', 'mt-3 grid grid-cols-1 lg:grid-cols-2 gap-2 text-sm');
             Object.entries(model.checks).forEach(([key, check]) => {
-                const color = !check.enabled ? 'text-slate-500' : check.status === 'pass' ? 'text-green-700' : 'text-amber-800';
+                const color = model.skipped?.includes(key) && check.status === 'fail' ? 'text-amber-800'
+                    : !check.enabled || model.skipped?.includes(key) ? 'text-slate-500'
+                        : check.status === 'pass' ? 'text-green-700' : 'text-amber-800';
                 checks.appendChild(node('li', color, describeCheck(key, check, model)));
             });
             card.appendChild(checks);
@@ -311,8 +468,8 @@
                     'นับช่องตามค่าเริ่มต้น ตรวจว่า Main และ Switched Outlet Group ไม่ได้ตั้งให้ปิดก่อนเวลาสำรองที่ต้องการ'));
             }
             const validGroups = groups.filter(group => group && Number.isSafeInteger(group.count)
-                && group.count >= 0 && Object.hasOwn(powerLabels, group.power)
-                && (group.type === null || Object.hasOwn(outletLabels, group.type)));
+                && group.count >= 0 && Object.prototype.hasOwnProperty.call(powerLabels, group.power)
+                && (group.type === null || Object.prototype.hasOwnProperty.call(outletLabels, group.type)));
             if (validGroups.length) {
                 const list = node('ul', 'mt-2 space-y-1 text-sm text-slate-600');
                 validGroups.forEach(group => {
@@ -382,7 +539,19 @@
             }
             if (!model.canOptimize) {
                 card.appendChild(node('p', 'text-sm text-amber-800 mt-2',
-                    'เลือกไว้ตรวจข้อมูลได้; การจัดสรรอัตโนมัติต้องยืนยันรุ่น กำลัง ช่อง Battery Backup และ Runtime'));
+                    model.decision ? 'การจัดสรรต้องยืนยันรุ่น กำลัง ช่อง Battery Backup และ Runtime'
+                        : 'เลือกไว้ตรวจข้อมูลได้; การจัดสรรอัตโนมัติต้องยืนยันรุ่น กำลัง ช่อง Battery Backup และ Runtime'));
+            }
+            if (typeof onPreview === 'function' && canPreview(model)) {
+                const add = node('button', 'min-h-[44px] px-3 py-2 border border-slate-300 rounded-lg text-sm mt-3',
+                    'เพิ่มในแผนเบื้องต้น');
+                add.type = 'button';
+                add.setAttribute('aria-label', 'เพิ่มในแผนเบื้องต้น ' + title + ' · ' + model.productId);
+                add.addEventListener('click', () => {
+                    try { onPreview(model); }
+                    catch (error) { onError(error.message); }
+                });
+                card.appendChild(add);
             }
             const rawConfigs = Array.isArray(model.batteryConfigurations) ? model.batteryConfigurations : [];
             const counts = new Map();
@@ -396,12 +565,12 @@
                 options.appendChild(node('p', 'text-sm text-amber-800 mt-2', 'ข้อมูลชุดแบตเตอรี่บางรายการไม่ถูกต้อง กรุณาค้นหาใหม่'));
             }
             (configs.length ? configs : [null]).forEach(config => {
-                options.appendChild(renderConfiguration(model, config, title, selection, onChange, onError));
+                options.appendChild(renderConfiguration(model, config, title, selection, onChange, onError, result.catalogWatts));
             });
             card.appendChild(options);
             return card;
         }
     }
 
-    return { buildSearchRequest, createSelection, fixedQuantity, search, render, describeCheck };
+    return { buildSearchRequest, createSelection, fixedQuantity, search, render, describeCheck, runtimeView, evidenceLabel };
 }));

@@ -1,5 +1,7 @@
 # UPS Picker — เครื่องคำนวณเลือก UPS
 
+2026-12-22 · Proposed changes for incomplete UPS specifications — [requirements](docs/superpowers/specs/2026-12-22-ups-evidence-aware-search.md) and [implementation plan](docs/superpowers/plans/2026-12-22-ups-evidence-aware-search.md). Planning only.
+
 A Thai-language tool for sizing and selecting UPS (Uninterruptible Power Supply) units. It combines a static web calculator frontend with a Python database and decision-engine layer that handles product-catalog ETL, deduplication, validation, and recommendation/allocation/optimization solvers.
 
 ## Project Structure
@@ -95,3 +97,16 @@ API routes served by `cloud_api.py`: `/api/recommendations`, `/api/allocations`,
 ## License
 
 Private project (`"private": true` in `package.json`). No license file is present in the repository.
+
+### Evidence-aware exploration (feature branch, 2026-12-22)
+
+Explore requires documented W and VA by default. Missing backup sockets or runtime can appear for review. Strict and Nearby remain available. Preliminary capacity estimates never enter verified allocation or price scoring. The catalog reports rows before display grouping.
+
+Local verification: Python 393 tests, Node 123 tests. Read-only snapshot at 200 W, 250 VA, two outlets, 60 minutes: Strict 6 rows, Explore 120 including 114 potential. No remote data refresh. Live deployment and visual acceptance pending.
+
+[PR #14 acceptance and Render release plan](docs/superpowers/plans/2026-12-22-ups-pr14-release.md) — planning only.
+
+### PR 14 release checks — 2026-12-22
+
+395 Python and 123 Node tests passed locally. Edge headless against a synthetic SQLite database (390×844 and 1366×768) covered Explore, required runtime, failed rows, capacity preview, manual 48-minute estimate, mocked HTTP 429/503 and retry controls. Counts refer to catalog records before grouping. Capacity preview does not prove indivisible fleet placement. No Turso writes. Production acceptance must be checked separately.
+Follow-up: 124 Node tests passed after rejecting malformed optimizer responses. Synthetic Edge auto and fixed flows ran at both widths with no page exceptions. Fixed allocation returned zero unassigned devices.

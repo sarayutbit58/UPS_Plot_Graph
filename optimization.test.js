@@ -11,7 +11,7 @@ test('optimizer calls the hosted same-origin API without a localhost restriction
     let sent;
     global.fetch = async (url, options) => {
         sent = { url, ...options };
-        return { status: 200, ok: true, json: async () => ({ validDesignCount: 1 }) };
+        return { status: 200, ok: true, json: async () => ({ validDesignCount: 1, bestSolution: {models: [{}]} }) };
     };
     const result = await require('./optimization.js').optimize({ selectedProductIds: [11] });
     assert.equal(result.validDesignCount, 1);
@@ -131,4 +131,40 @@ test('optimizer request ignores blank device rows like the calculator does', () 
 
     assert.equal(request.devices.length, 1);
     assert.equal(request.devices[0].quantity, 1);
+});
+
+test('capacity preview counts devices and never certifies a fleet', () => {
+    const {preview} = require('./optimization.js');
+    const d = [{watt:200,va:250,quantity:2}];
+    const a = {watts:300,va:350,quantity:1};
+    assert.equal(preview(d,[a]).lowerBound,2);
+    assert.equal(preview(d,[a]).capacityEnough,false);
+    assert.equal(preview(d,[a,{watts:250,va:400,quantity:1}]).capacityEnough,true);
+    assert.equal(preview(d,[a]).canQuote,false);
+    assert.throws(() => preview(d,[{...a,va:null}]));
+});
+
+test('preview rows are isolated from verified payloads', () => {
+    const {previewRow} = require('./optimization.js');
+    const m = {productId:5, identityVerified:true,ratingsVerified:{watts:true,va:true},
+        ratings:{watts:500,va:600},price:{amount:123},hasSourceConflicts:false};
+    assert.deepEqual(previewRow(m,2),{watts:500,va:600,quantity:2});
+    assert.throws(() => previewRow({...m,identityVerified:false},2));
+    assert.throws(() => previewRow({...m,hasSourceConflicts:true},2));
+});
+
+test('preview checks indivisible loads and tolerates idle devices', () => {
+    const {preview} = require('./optimization.js');
+    const fleet = [{watts:300,va:400,quantity:2}];
+    const idle = {watt:0,va:0,quantity:1};
+    assert.equal(preview([idle,{watt:250,va:300,quantity:1}],fleet).capacityEnough,true);
+    assert.equal(preview([{watt:400,va:500,quantity:1}],fleet).capacityEnough,false);
+    assert.throws(()=>preview([idle],fleet));
+});
+
+test('optimizer rejects malformed success responses', async t => {
+    const old = global.fetch;
+    t.after(() => { global.fetch = old; });
+    global.fetch = async () => ({status:200,ok:true,json:async()=>({})});
+    await assert.rejects(require('./optimization.js').optimize({}));
 });

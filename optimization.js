@@ -18,9 +18,14 @@
 
     function buildRequest(inputDevices, runtimeRequirementMinutes, deviceLoadWatts, totalLoadWatts) {
         const runtime = Number(runtimeRequirementMinutes);
+        if (!Number.isFinite(runtime) || runtime <= 0) throw new Error('ต้องระบุ Runtime มากกว่า 0');
+        return {runtimeRequirementMinutes:runtime,devices:buildPreviewDevices(inputDevices,deviceLoadWatts,totalLoadWatts)};
+    }
+
+    function buildPreviewDevices(inputDevices, deviceLoadWatts, totalLoadWatts) {
         const deviceLoad = Number(deviceLoadWatts);
         const totalLoad = Number(totalLoadWatts);
-        if (!Number.isFinite(runtime) || runtime <= 0) throw new Error('ระบุ Runtime ที่ต้องการเป็นนาทีให้มากกว่า 0');
+
         if (!Number.isFinite(deviceLoad) || deviceLoad <= 0 || !Number.isFinite(totalLoad) || totalLoad < deviceLoad) {
             throw new Error('ต้องมีโหลดอุปกรณ์และจำนวนปลั๊กก่อนคำนวณแบบจัดสรร');
         }
@@ -69,7 +74,7 @@
             });
         });
         if (!devices.length) throw new Error('Forecast อย่างเดียวจัด outlet ไม่ได้ กรุณาเพิ่มโหลดอุปกรณ์ที่ระบุจำนวนปลั๊ก');
-        return { runtimeRequirementMinutes: runtime, devices };
+        return devices;
     }
 
     function buildFixedRequest(baseRequest, selectedModels) {
@@ -124,7 +129,12 @@
         if (response.status === 401) throw new Error('กรุณาเข้าสู่ระบบเว็บนี้ก่อนคำนวณการจัดสรร');
         if (response.status === 404) throw new Error('เว็บนี้ยังไม่ได้เชื่อมบริการจัดสรร กรุณาเปิด URL ของบริการที่เชื่อม Turso');
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || `Optimizer ตอบกลับ HTTP ${response.status}`);
+        if (!response.ok) throw new Error(payload?.error || `Optimizer ตอบกลับ HTTP ${response.status}`);
+        if (!Number.isSafeInteger(payload?.validDesignCount) || payload.validDesignCount < 0
+            || (payload.validDesignCount > 0 && !Array.isArray(payload.bestSolution?.models))
+            || (payload.validDesignCount === 0 && payload.bestSolution !== null)) {
+            throw new Error('ผลการจัดสรรไม่สมบูรณ์ กรุณาลองใหม่');
+        }
         return payload;
     }
 
@@ -406,5 +416,33 @@
         target.appendChild(unitSection);
     }
 
-    return { buildRequest, buildFixedRequest, optimize, allocate, render, renderAllocation };
+    function preview(devices, fleet, headroom=20) {
+        if (!Array.isArray(devices) || !Array.isArray(fleet) || !devices.length || !fleet.length
+            || !Number.isFinite(headroom) || headroom < 0 || headroom > 50) throw Error('ข้อมูลไม่ครบ');
+        const sum = (rows,key) => rows.reduce((total,r) => {
+            if (!Number.isSafeInteger(r.quantity) || r.quantity < 1 ||
+                !Number.isFinite(r[key]) || (rows === devices ? r[key] < 0 : r[key] <= 0)) throw Error('ตรวจจำนวนและกำลัง');
+            const next = total + r.quantity * r[key];
+            if (!Number.isFinite(next)) throw Error('เกินขอบเขต');
+            return next;
+        },0);
+        const w = sum(devices,'watt') * (100+headroom)/100;
+        const va = sum(devices,'va') * (100+headroom)/100;
+        if (!(w > 0 && va > 0)) throw Error("Invalid load");
+        const count = Math.ceil(Math.max(w/sum(fleet,'watts'), va/sum(fleet,'va')));
+        if (!Number.isSafeInteger(count) || count < 1) throw Error('เกินขอบเขต');
+        return {kind:'preliminary', lowerBound:fleet.length===1 && fleet[0].quantity===1 ? count : null,
+                capacityEnough:count===1 && devices.every(d => fleet.some(f =>
+                d.watt * (100+headroom)/100 <= f.watts && d.va * (100+headroom)/100 <= f.va)), canQuote:false};
+    }
+
+    function previewRow(model, quantity) {
+        if (model.identityVerified !== true || model.hasSourceConflicts !== false ||
+            model.ratingsVerified?.watts !== true || model.ratingsVerified?.va !== true ||
+            !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 500)
+            throw Error('ต้องยืนยันรุ่นและกำลังก่อน');
+        return {watts:model.ratings.watts,va:model.ratings.va,quantity};
+    }
+
+    return { buildPreviewDevices, preview, previewRow, buildRequest, buildFixedRequest, optimize, allocate, render, renderAllocation };
 }));
