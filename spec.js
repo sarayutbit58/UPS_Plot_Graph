@@ -130,13 +130,13 @@
                 'voltage',
                 'แรงดันแบตเตอรี่',
                 voltage === null ? 'ยังไม่ได้ระบุ' : formatNumber(voltage) + ' V',
-                voltage !== null,
+                false,
             ),
             row(
                 'efficiency',
-                'ประสิทธิภาพ UPS',
+                'สมมติฐานประสิทธิภาพ UPS',
                 efficiency === null ? 'ยังไม่ได้ระบุ' : formatNumber(efficiency) + '%',
-                efficiency !== null,
+                false,
             ),
         ];
         if (forecastWatt !== null && forecastWatt > 0) {

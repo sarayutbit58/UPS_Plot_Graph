@@ -107,17 +107,23 @@ test('static calculator files make no backend requests and do not load catalog c
     }
 });
 
-test('copy text labels battery, runtime, voltage, and efficiency as estimates', () => {
+test('copy text labels battery and runtime as estimates, and keeps voltage as a setting', () => {
     const spec = specApi.buildUpsSearchSpec(readyInput({
         runtimeSource: 'manufacturer',
         runtimeMinutes: 48,
         batteryAh: 18,
     }));
 
-    for (const label of ['Runtime ที่คำนวณได้', 'ความจุแบตเตอรี่', 'แรงดันแบตเตอรี่', 'ประสิทธิภาพ UPS']) {
+    for (const label of ['Runtime ที่คำนวณได้', 'ความจุแบตเตอรี่']) {
         const line = spec.copyText.split('\n').find(item => item.includes(label));
         assert.ok(line, label);
         assert.match(line, /ค่าประมาณ/);
     }
+    const voltageLine = spec.copyText.split('\n').find(item => item.includes('แรงดันแบตเตอรี่'));
+    const efficiencyLine = spec.copyText.split('\n').find(item => item.includes('สมมติฐานประสิทธิภาพ UPS'));
+    assert.ok(voltageLine);
+    assert.ok(efficiencyLine);
+    assert.doesNotMatch(voltageLine, /ค่าประมาณ/);
+    assert.doesNotMatch(efficiencyLine, /ค่าประมาณ/);
     assert.equal(forbiddenCatalogLanguage(spec.copyText), false);
 });
