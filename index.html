@@ -671,6 +671,7 @@
                         <div class="bg-white p-4 rounded-lg shadow-sm">
                             <p class="text-gray-500 text-sm">ระยะเวลาสำรองไฟ</p>
                             <p id="summaryRuntime" class="text-2xl font-bold text-amber-600">0 นาที</p>
+                            <p id="summaryRuntimeInputs" class="field-help mt-1 hidden"></p>
                         </div>
                         <div class="bg-white p-4 rounded-lg shadow-sm md:col-span-2">
                             <p class="text-gray-500 text-sm">แหล่งข้อมูล Runtime</p>
@@ -1550,6 +1551,13 @@
 
         function currentUpsSearchInput() {
             const backupTimeMin = Number(document.getElementById('backupTimeMin').value);
+            const capacityInput = document.getElementById('runtimeBatteryAh').value;
+            const runtimeBatteryAhRaw = capacityInput === '' ? calculatedData.batteryAh : capacityInput;
+            const runtimeBatteryAh = runtimeBatteryAhRaw === null || runtimeBatteryAhRaw === undefined || runtimeBatteryAhRaw === ''
+                ? NaN : Number(runtimeBatteryAhRaw);
+            const runtimeVoltage = Number(currentMode === 'basic' ? 12 : document.getElementById('runtimeVoltage').value);
+            const runtimeEfficiency = Number(currentMode === 'basic' ? 85 : document.getElementById('runtimeEfficiency').value);
+            const useManufacturerCurve = currentMode === 'enterprise' && runtimeSource === 'manufacturer';
             return {
                 loadValid: loadInputValid,
                 totalLoadW: calculatedData.totalLoad,
@@ -1561,6 +1569,15 @@
                 runtimeMinutes: Number.isFinite(calculatedData.runtime) ? calculatedData.runtime : null,
                 runtimeSource,
                 forecastWatt: calculatedData.forecastWatt,
+                runtimeBatteryAh: Number.isFinite(runtimeBatteryAh) ? runtimeBatteryAh : null,
+                runtimeVoltage: Number.isFinite(runtimeVoltage) ? runtimeVoltage : null,
+                runtimeEfficiency: Number.isFinite(runtimeEfficiency) ? runtimeEfficiency : null,
+                runtimeCurveModel: useManufacturerCurve
+                    ? (runtimeCurve ? runtimeCurve.model : document.getElementById('runtimeCurveModel').value)
+                    : '',
+                runtimeCurveBatteryConfig: useManufacturerCurve
+                    ? (runtimeCurve ? runtimeCurve.batteryConfig : document.getElementById('runtimeCurveBatteryConfig').value)
+                    : '',
             };
         }
 
@@ -1627,6 +1644,24 @@
             // Runtime
             document.getElementById('summaryRuntime').textContent = Number.isFinite(calculatedData.runtime)
                 ? `${formatRuntimeMinutes(calculatedData.runtime)} นาที` : '— นาที';
+            const specInput = currentUpsSearchInput();
+            const runtimeInputsNote = document.getElementById('summaryRuntimeInputs');
+            const sizingVoltage = Number(specInput.voltage);
+            const sizingEfficiency = Number(specInput.efficiency);
+            const manufacturerCurve = specInput.runtimeSource === 'manufacturer'
+                && (specInput.runtimeCurveModel || specInput.runtimeCurveBatteryConfig);
+            const formulaInputsDiffer = (specInput.runtimeBatteryAh !== null && specInput.runtimeBatteryAh !== specInput.batteryAh)
+                || (specInput.runtimeVoltage !== null && specInput.runtimeVoltage !== sizingVoltage)
+                || (specInput.runtimeEfficiency !== null && specInput.runtimeEfficiency !== sizingEfficiency);
+            let runtimeNote = '';
+            if (Number.isFinite(calculatedData.runtime) && manufacturerCurve) {
+                runtimeNote = 'จากกราฟ ' + [specInput.runtimeCurveModel, specInput.runtimeCurveBatteryConfig]
+                    .filter(Boolean).join(' · ');
+            } else if (Number.isFinite(calculatedData.runtime) && formulaInputsDiffer) {
+                runtimeNote = `คำนวณจากแบตเตอรี่ ${specInput.runtimeBatteryAh} Ah · ${specInput.runtimeVoltage} V · ประสิทธิภาพ ${specInput.runtimeEfficiency}%`;
+            }
+            runtimeInputsNote.textContent = runtimeNote;
+            runtimeInputsNote.classList.toggle('hidden', runtimeNote === '');
 
             // Efficiency
             document.getElementById('summaryEfficiency').textContent = `${calculatedData.efficiency}%`;

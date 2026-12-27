@@ -27,6 +27,26 @@
         return String(Number(value.toFixed(6)));
     }
 
+    function textValue(value) {
+        return typeof value === 'string' ? value.trim() : '';
+    }
+
+    function runtimeFieldDiffers(runtimeValue, sizingValue) {
+        return runtimeValue !== null && runtimeValue !== sizingValue;
+    }
+
+    function formulaRuntimeNote(runtimeBatteryAh, runtimeVoltage, runtimeEfficiency) {
+        const parts = [];
+        if (runtimeBatteryAh !== null) parts.push(formatNumber(runtimeBatteryAh) + ' Ah');
+        if (runtimeVoltage !== null) parts.push(formatNumber(runtimeVoltage) + ' V');
+        if (runtimeEfficiency !== null) parts.push('ประสิทธิภาพ ' + formatNumber(runtimeEfficiency) + '%');
+        return parts.join(', ');
+    }
+
+    function manufacturerRuntimeNote(model, batteryConfig) {
+        return [model, batteryConfig].filter(Boolean).join(' · ');
+    }
+
     function blankSpec(status, message) {
         return {
             status,
@@ -91,12 +111,36 @@
         const voltage = finiteNumber(source.voltage);
         const efficiency = finiteNumber(source.efficiency);
         const runtimeMinutes = finiteNumber(source.runtimeMinutes);
+        const runtimeBatteryAh = finiteNumber(source.runtimeBatteryAh);
+        const runtimeVoltage = finiteNumber(source.runtimeVoltage);
+        const runtimeEfficiency = finiteNumber(source.runtimeEfficiency);
+        const runtimeCurveModel = textValue(source.runtimeCurveModel);
+        const runtimeCurveBatteryConfig = textValue(source.runtimeCurveBatteryConfig);
+        const manufacturerCurve = source.runtimeSource === 'manufacturer'
+            && (runtimeCurveModel !== '' || runtimeCurveBatteryConfig !== '');
+        const formulaInputsDiffer = !manufacturerCurve && (
+            runtimeFieldDiffers(runtimeBatteryAh, batteryAh)
+            || runtimeFieldDiffers(runtimeVoltage, voltage)
+            || runtimeFieldDiffers(runtimeEfficiency, efficiency)
+        );
+        const attributeRuntime = manufacturerCurve || formulaInputsDiffer;
         const forecastWatt = finiteNumber(source.forecastWatt);
         const screeningVa = UPScalculations.recommendUpsVA(totalLoadW);
         const loadVa = totalLoadW / POWER_FACTOR;
         const outletPlan = UPScalculations.planOutlets(requiredOutlets);
         const upsCount = outletPlan.requiredUpsCount;
         const outletsPerUps = outletPlan.outletsPerUps;
+        let runtimeValue = runtimeMinutes === null ? 'ยังคำนวณไม่ได้' : formatNumber(runtimeMinutes) + ' นาที';
+        if (runtimeMinutes !== null && manufacturerCurve) {
+            runtimeValue += ' จากกราฟ ' + manufacturerRuntimeNote(runtimeCurveModel, runtimeCurveBatteryConfig);
+        } else if (runtimeMinutes !== null && formulaInputsDiffer) {
+            const runtimeNote = formulaRuntimeNote(
+                runtimeBatteryAh !== null ? runtimeBatteryAh : batteryAh,
+                runtimeVoltage !== null ? runtimeVoltage : voltage,
+                runtimeEfficiency !== null ? runtimeEfficiency : efficiency,
+            );
+            if (runtimeNote) runtimeValue += ' จากแบตเตอรี่ ' + runtimeNote;
+        }
 
         const rows = [
             row('requiredWatts', 'กำลังที่ต้องการ', formatNumber(totalLoadW) + ' W', false),
@@ -117,12 +161,12 @@
             row(
                 'estimatedRuntimeMinutes',
                 'Runtime ที่คำนวณได้',
-                runtimeMinutes === null ? 'ยังคำนวณไม่ได้' : formatNumber(runtimeMinutes) + ' นาที',
+                runtimeValue,
                 runtimeMinutes !== null,
             ),
             row(
                 'batteryAh',
-                'ความจุแบตเตอรี่',
+                attributeRuntime ? 'ความจุแบตเตอรี่ที่ต้องการ' : 'ความจุแบตเตอรี่',
                 batteryAh === null ? 'ยังคำนวณไม่ได้' : formatNumber(batteryAh) + ' Ah',
                 batteryAh !== null,
             ),
