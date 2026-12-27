@@ -603,6 +603,40 @@
         return roundFractionToScaledInteger(fraction.numerator, fraction.denominator, 6);
     }
 
+    function cloneRuntimeCurve(curve) {
+        if (!curve) return null;
+        return {
+            model: curve.model,
+            batteryConfig: curve.batteryConfig,
+            source: curve.source,
+            conditions: curve.conditions,
+            points: Array.isArray(curve.points) ? curve.points.map(point => ({
+                loadW: point.loadW,
+                runtimeMinutes: point.runtimeMinutes,
+            })) : [],
+        };
+    }
+
+    function groupHasRuntimeFields(group) {
+        return Boolean(group && typeof group === 'object' && (
+            Object.prototype.hasOwnProperty.call(group, 'runtimeBatteryAh')
+            || Object.prototype.hasOwnProperty.call(group, 'runtimeSource')
+            || Object.prototype.hasOwnProperty.call(group, 'runtimeCurve')
+        ));
+    }
+
+    function normalizeGroupRuntimeBatteryAh(value) {
+        if (value === undefined) return undefined;
+        if (value === null || value === '') return null;
+        const runtimeBatteryAh = finiteNumber(value);
+        const fraction = decimalFraction(value);
+        if (runtimeBatteryAh === null || !fraction || !decimalInputMatchesNumber(value, runtimeBatteryAh)
+            || fraction.numerator < 0n) {
+            throw invalidImport('ค่าความจุแบตเตอรี่ของกลุ่มไม่ถูกต้อง');
+        }
+        return runtimeBatteryAh;
+    }
+
     function normalizeDeviceGroups(groups) {
         if (groups === undefined || groups === null) return [];
         if (!Array.isArray(groups)) throw invalidImport('ข้อมูลกลุ่มอุปกรณ์ไม่ถูกต้อง');
@@ -624,8 +658,63 @@
             if (names.has(name)) throw invalidImport('ชื่อกลุ่มซ้ำ');
             ids.add(id);
             names.add(name);
-            return { id, name };
+            const normalized = { id, name };
+            if (Object.prototype.hasOwnProperty.call(group, 'runtimeBatteryAh')) {
+                normalized.runtimeBatteryAh = normalizeGroupRuntimeBatteryAh(group.runtimeBatteryAh);
+            }
+            if (Object.prototype.hasOwnProperty.call(group, 'runtimeSource')) {
+                const runtimeSource = group.runtimeSource === undefined || group.runtimeSource === null
+                    ? 'formula' : group.runtimeSource;
+                if (!['formula', 'manufacturer'].includes(runtimeSource)) {
+                    throw invalidImport('แหล่งข้อมูล Runtime ของกลุ่มไม่ถูกต้อง');
+                }
+                normalized.runtimeSource = runtimeSource;
+            }
+            if (Object.prototype.hasOwnProperty.call(group, 'runtimeCurve')) {
+                try {
+                    normalized.runtimeCurve = normalizeRuntimeCurveData(group.runtimeCurve);
+                } catch (error) {
+                    throw invalidImport('ข้อมูลกราฟ Runtime ของกลุ่มไม่ถูกต้อง');
+                }
+            }
+            return normalized;
         });
+    }
+
+    function applySiteRuntimeCurveToGroups(groups, runtimeSource, runtimeCurve) {
+        if (!Array.isArray(groups) || !groups.length || runtimeSource !== 'manufacturer' || !runtimeCurve) {
+            return groups;
+        }
+        return groups.map(group => {
+            if (groupHasRuntimeFields(group) && (group.runtimeCurve || group.runtimeSource)) return group;
+            return {
+                ...group,
+                runtimeBatteryAh: group.runtimeBatteryAh === undefined ? null : group.runtimeBatteryAh,
+                runtimeSource: 'manufacturer',
+                runtimeCurve: cloneRuntimeCurve(runtimeCurve),
+            };
+        });
+    }
+
+    function serializeExportGroups(groups) {
+        if (!Array.isArray(groups)) return [];
+        return groups.filter(group => group && typeof group.id === 'string' && group.id.trim()
+            && typeof group.name === 'string' && group.name.trim())
+            .map(group => {
+                const serialized = { id: group.id.trim(), name: group.name.trim() };
+                if (!groupHasRuntimeFields(group)) return serialized;
+                serialized.runtimeBatteryAh = group.runtimeBatteryAh === undefined || group.runtimeBatteryAh === ''
+                    ? null : canonicalNumericOrRaw(group.runtimeBatteryAh);
+                serialized.runtimeSource = group.runtimeSource === 'manufacturer' ? 'manufacturer' : 'formula';
+                try {
+                    serialized.runtimeCurve = group.runtimeSource === 'manufacturer'
+                        ? normalizeRuntimeCurveData(group.runtimeCurve)
+                        : null;
+                } catch (error) {
+                    serialized.runtimeCurve = null;
+                }
+                return serialized;
+            });
     }
 
     function calculateGroupedLoadBreakdown(inputDevices, inputGroups, forecastValue, forecastUnit) {
@@ -664,19 +753,18 @@
         });
         if (resolvedForecastUnit === 'W' && site.valid && groupBreakdowns.every(group => group.valid)) {
             const siteForecastMicro = wattsToMicroWatts(site.forecastWatt);
+            const siteLoadMicro = wattsToMicroWatts(site.deviceLoad);
             const loaded = groupBreakdowns.filter(group => group.deviceLoad > 0);
             let remainingForecast = siteForecastMicro;
-            let remainingLoad = wattsToMicroWatts(site.deviceLoad);
             loaded.forEach((group, index) => {
                 const groupLoadMicro = wattsToMicroWatts(group.deviceLoad);
                 let share = 0n;
-                if (siteForecastMicro !== null && groupLoadMicro !== null && remainingLoad !== null && remainingLoad > 0n) {
+                if (siteForecastMicro !== null && groupLoadMicro !== null && siteLoadMicro !== null && siteLoadMicro > 0n) {
                     share = index === loaded.length - 1
                         ? remainingForecast
-                        : roundFractionToScaledInteger(siteForecastMicro * groupLoadMicro, remainingLoad, 0);
+                        : roundFractionToScaledInteger(siteForecastMicro * groupLoadMicro, siteLoadMicro, 0);
                     if (share === null) share = 0n;
                     remainingForecast -= share;
-                    remainingLoad -= groupLoadMicro;
                 }
                 const forecastWatt = fromScaledInteger(share, 6);
                 const totalLoad = forecastWatt === null || groupLoadMicro === null
@@ -756,9 +844,12 @@
         if (runtimeSource === 'manufacturer' && !runtimeCurve) throw invalidImport('ต้องแนบกราฟ Runtime ของผู้ผลิต');
         let groups;
         try {
-            groups = normalizeDeviceGroups(data.groups);
+            groups = applySiteRuntimeCurveToGroups(normalizeDeviceGroups(data.groups), runtimeSource, runtimeCurve);
         } catch (error) {
             throw error.name === 'InvalidImportDataError' ? error : invalidImport('ข้อมูลกลุ่มอุปกรณ์ไม่ถูกต้อง');
+        }
+        if (groups.some(group => group.runtimeSource === 'manufacturer')) {
+            if (mode === 'basic') throw invalidImport('ต้องใช้โหมด Enterprise กับกราฟ Runtime ของผู้ผลิต');
         }
         const groupIds = new Set(groups.map(group => group.id));
         const devices = data.devices.map(device => {
@@ -852,6 +943,7 @@
         if (!breakdown.valid) throw invalidImport('โหลดรวมอยู่นอกขอบเขตที่คำนวณได้');
         if (mode === null) {
             const hasEnterpriseMarkers = runtimeSource === 'manufacturer'
+                || groups.some(group => group.runtimeSource === 'manufacturer')
                 || devices.some(device => device.unit === 'VA' || device.plugs !== 1)
                 || forecastNumber > 0;
             const hasSavedEnterpriseSettings = settings.voltage !== 12 || settings.efficiency !== 85;
@@ -878,6 +970,9 @@
         if (runtimeSource === 'manufacturer' && mode !== 'enterprise') {
             throw invalidImport('ต้องใช้โหมด Enterprise กับกราฟ Runtime ของผู้ผลิต');
         }
+        if (groups.some(group => group.runtimeSource === 'manufacturer') && mode !== 'enterprise') {
+            throw invalidImport('ต้องใช้โหมด Enterprise กับกราฟ Runtime ของผู้ผลิต');
+        }
         const activeSettings = resolveActiveBatterySettings(mode, settings);
         if (breakdown.totalLoad > 0 && calculateBatteryAh(breakdown.totalLoad, settings.backupTime, activeSettings.voltage, activeSettings.efficiency) === null) {
             const belowResolution = isBelowAhResolution(breakdown.totalLoad, settings.backupTime, activeSettings.voltage, activeSettings.efficiency);
@@ -888,17 +983,43 @@
                     ? 'ค่าความจุ Ah เกินขอบเขตตัวเลขที่แอปรองรับ'
                     : 'ค่าตั้งค่าแบตเตอรี่ทำให้คำนวณ Ah ไม่ได้');
         }
+        const grouped = groups.length
+            ? calculateGroupedLoadBreakdown(devices, groups, rawForecastValue, forecastUnit)
+            : null;
         if (runtimeSource === 'manufacturer' && breakdown.totalLoad > 0) {
             if (groups.length) {
-                const grouped = calculateGroupedLoadBreakdown(devices, groups, rawForecastValue, forecastUnit);
-                const groupOutsideCurve = grouped.groups.some(group => group.totalLoad > 0
-                    && calculateRuntimeFromCurve(runtimeCurve.points, group.totalLoad) === null);
+                const groupOutsideCurve = grouped.groups.some(group => {
+                    if (!(group.totalLoad > 0)) return false;
+                    const owner = groups.find(item => item.id === group.id);
+                    const curve = owner && owner.runtimeCurve ? owner.runtimeCurve : runtimeCurve;
+                    return !curve || calculateRuntimeFromCurve(curve.points, group.totalLoad) === null;
+                });
                 if (groupOutsideCurve) throw invalidImport('โหลดของกลุ่มอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
             } else if (calculateRuntimeFromCurve(runtimeCurve.points, breakdown.totalLoad) === null) {
                 throw invalidImport('โหลดอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
             }
         }
+        if (groups.length) {
+            for (const group of groups) {
+                const groupBreakdown = grouped.groups.find(item => item.id === group.id);
+                const groupLoad = groupBreakdown ? groupBreakdown.totalLoad : 0;
+                const groupSource = group.runtimeSource === 'manufacturer' ? 'manufacturer'
+                    : group.runtimeSource === 'formula' ? 'formula'
+                        : runtimeSource;
+                if (groupSource === 'manufacturer') {
+                    const curve = group.runtimeCurve || runtimeCurve;
+                    if (!curve) throw invalidImport('ต้องแนบกราฟ Runtime ของผู้ผลิต');
+                    if (groupLoad > 0 && calculateRuntimeFromCurve(curve.points, groupLoad) === null) {
+                        throw invalidImport('โหลดของกลุ่มอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
+                    }
+                } else if (group.runtimeBatteryAh !== undefined && group.runtimeBatteryAh !== null && groupLoad > 0
+                    && calculateRuntimeMinutes(group.runtimeBatteryAh, activeSettings.voltage, activeSettings.efficiency, groupLoad) === null) {
+                    throw invalidImport('ค่าความจุแบตเตอรี่ทำให้คำนวณ Runtime ไม่ได้');
+                }
+            }
+        }
         if (runtimeSource === 'formula' && settings.runtimeBatteryAh !== null && breakdown.totalLoad > 0
+            && !groups.length
             && calculateRuntimeMinutes(settings.runtimeBatteryAh, activeSettings.voltage, activeSettings.efficiency, breakdown.totalLoad) === null) {
             throw invalidImport('ค่าความจุแบตเตอรี่ทำให้คำนวณ Runtime ไม่ได้');
         }
@@ -907,6 +1028,7 @@
 
     function buildExportData({ devices, calculatedData, settings, calculationSettings = settings, runtimeBatteryWasAutoFilled = false, mode = null, runtimeSource = 'formula', runtimeCurve = null, groups = [], exportDate = new Date() }) {
         const hasEnterpriseMarkers = runtimeSource === 'manufacturer'
+            || (Array.isArray(groups) && groups.some(group => group && group.runtimeSource === 'manufacturer'))
             || finiteNumber(settings.voltage) !== 12 || finiteNumber(settings.efficiency) !== 85
             || devices.some(device => device.unit === 'VA' || device.plugs !== 1)
             || (calculatedData.forecastValue ?? 0) > 0;
@@ -959,8 +1081,7 @@
                 serializedSettings[key] = canonicalNumericOrRaw(serializedSettings[key]);
             }
         }
-        const exportGroups = Array.isArray(groups) ? groups.filter(group => group && typeof group.id === 'string' && group.id.trim() && typeof group.name === 'string' && group.name.trim())
-            .map(group => ({ id: group.id.trim(), name: group.name.trim() })) : [];
+        const exportGroups = serializeExportGroups(groups);
         const hasGroups = exportGroups.length > 0;
         const exported = {
             version: hasGroups ? '1.8' : devices.some(device => device.plugGroups !== undefined) ? '1.7' : '1.6',
@@ -987,5 +1108,5 @@
         return exported;
     }
 
-    return { calculateLoadBreakdown, calculateGroupedLoadBreakdown, calculateGroupUpsSizing, normalizeDeviceGroups, normalizePlugGroups, calculateBatteryAh, resolveActiveBatterySettings, isBelowAhResolution, isAhRequirementBeyondOutputRange, calculateRuntimeMinutes, buildRuntimeCurve, parseRuntimeCurveCsv, calculateRuntimeFromCurve, buildManufacturerRuntimeCurve, runtimeCurveImportFailureMessage, normalizeRuntimeCurveData, runtimeCurveMetadataMatches, recommendUpsVA, planOutlets, escapeHtml, parseImportJson, normalizeImportData, buildExportData, MAX_DEVICES, MAX_DEVICE_NAME_LENGTH, MAX_IMPORT_FILE_BYTES, MAX_PLUG_GROUPS, MAX_GROUPS, MAX_GROUP_NAME_LENGTH };
+    return { calculateLoadBreakdown, calculateGroupedLoadBreakdown, calculateGroupUpsSizing, normalizeDeviceGroups, normalizePlugGroups, calculateBatteryAh, resolveActiveBatterySettings, isBelowAhResolution, isAhRequirementBeyondOutputRange, calculateRuntimeMinutes, buildRuntimeCurve, parseRuntimeCurveCsv, calculateRuntimeFromCurve, buildManufacturerRuntimeCurve, runtimeCurveImportFailureMessage, normalizeRuntimeCurveData, runtimeCurveMetadataMatches, recommendUpsVA, planOutlets, escapeHtml, parseImportJson, normalizeImportData, buildExportData, MAX_DEVICES, MAX_DEVICE_NAME_LENGTH, MAX_IMPORT_FILE_BYTES, MAX_PLUG_GROUPS, MAX_GROUPS, MAX_GROUP_NAME_LENGTH, MAX_GROUP_ID_LENGTH };
 }));

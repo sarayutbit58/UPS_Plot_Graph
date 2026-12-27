@@ -227,6 +227,30 @@
             const breakdown = grouped.groups.find(item => item.id === group.id) || {
                 valid: false, totalLoad: 0, totalPlugs: 0, forecastWatt: 0, deviceLoad: 0,
             };
+            const groupOwnsRuntime = group && (
+                Object.prototype.hasOwnProperty.call(group, 'runtimeBatteryAh')
+                || Object.prototype.hasOwnProperty.call(group, 'runtimeSource')
+                || Object.prototype.hasOwnProperty.call(group, 'runtimeCurve')
+            );
+            const groupCurve = groupOwnsRuntime ? (group.runtimeCurve || null) : null;
+            const runtimeSource = groupOwnsRuntime
+                ? (group.runtimeSource === 'manufacturer' ? 'manufacturer' : 'formula')
+                : source.runtimeSource;
+            const runtimeCurvePoints = groupOwnsRuntime
+                ? (groupCurve && Array.isArray(groupCurve.points) ? groupCurve.points : null)
+                : source.runtimeCurvePoints;
+            const runtimeBatteryAh = groupOwnsRuntime
+                ? (group.runtimeBatteryAh === undefined ? null : group.runtimeBatteryAh)
+                : source.runtimeBatteryAh;
+            const runtimeBatteryWasAutoFilled = groupOwnsRuntime
+                ? runtimeBatteryAh === null || runtimeBatteryAh === undefined || runtimeBatteryAh === ''
+                : source.runtimeBatteryWasAutoFilled;
+            const runtimeCurveModel = groupOwnsRuntime
+                ? (groupCurve ? groupCurve.model : '')
+                : source.runtimeCurveModel;
+            const runtimeCurveBatteryConfig = groupOwnsRuntime
+                ? (groupCurve ? groupCurve.batteryConfig : '')
+                : source.runtimeCurveBatteryConfig;
             const sizing = UPScalculations.calculateGroupUpsSizing(breakdown, {
                 loadValid: source.loadValid !== false && grouped.site.valid,
                 backupTime: source.backupTimeMin,
@@ -234,10 +258,10 @@
                 efficiency: source.efficiency,
                 runtimeVoltage: source.runtimeVoltage,
                 runtimeEfficiency: source.runtimeEfficiency,
-                runtimeSource: source.runtimeSource,
-                runtimeCurvePoints: source.runtimeCurvePoints,
-                runtimeBatteryAh: source.runtimeBatteryAh,
-                runtimeBatteryWasAutoFilled: source.runtimeBatteryWasAutoFilled,
+                runtimeSource,
+                runtimeCurvePoints,
+                runtimeBatteryAh,
+                runtimeBatteryWasAutoFilled,
             });
             const spec = buildUpsSearchSpec({
                 loadValid: sizing.loadValid,
@@ -248,13 +272,13 @@
                 voltage: source.voltage,
                 efficiency: source.efficiency,
                 runtimeMinutes: sizing.runtimeMinutes,
-                runtimeSource: source.runtimeSource,
+                runtimeSource,
                 forecastWatt: sizing.forecastWatt,
                 runtimeBatteryAh: sizing.runtimeBatteryAh,
                 runtimeVoltage: source.runtimeVoltage,
                 runtimeEfficiency: source.runtimeEfficiency,
-                runtimeCurveModel: source.runtimeCurveModel,
-                runtimeCurveBatteryConfig: source.runtimeCurveBatteryConfig,
+                runtimeCurveModel,
+                runtimeCurveBatteryConfig,
                 groupName: group.name,
             });
             return { groupId: group.id, groupName: group.name, spec };

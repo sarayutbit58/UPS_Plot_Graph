@@ -513,7 +513,7 @@
                 <p class="text-gray-500 mb-6">ระบุเวลาสำรองที่ต้องการ แล้วดูความจุแบตเตอรี่ประมาณการ</p>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
+                    <div id="siteBatteryPowerField">
                         <label for="batteryPowerW" class="block text-gray-700 font-medium mb-2">กำลังไฟที่ใช้ (W)</label>
                         <input type="number" id="batteryPowerW" name="batteryPowerW"
                             class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl input-focus transition-all"
@@ -556,6 +556,7 @@
                     <p class="basic-only field-help mt-2">ใช้สมมติฐานเริ่มต้น 12 V และประสิทธิภาพ 85% — โหมด Enterprise ปรับค่าเหล่านี้ได้</p>
                     <p class="field-help mt-2">เป็นค่าประมาณจากสูตรพลังงาน ไม่แทนการเลือกแบตเตอรี่จริง; Runtime ยังขึ้นกับอัตราคายประจุ จุดตัดแรงดัน อายุ และอุณหภูมิ</p>
                 </div>
+                <div id="groupBatteryResults" class="hidden mt-6 space-y-4"></div>
             </div>
 
             <!-- Step 3: Runtime Calculator -->
@@ -563,7 +564,7 @@
                 <h2 id="step3-heading" tabindex="-1" class="text-2xl font-bold text-primary-700 mb-2">เวลาสำรองไฟ</h2>
                 <p class="text-gray-500 mb-6">เลือกสูตรประมาณหรือกราฟ Runtime ที่นำเข้า</p>
 
-                <div class="enterprise-only mb-5">
+                <div id="siteRuntimeSourceField" class="enterprise-only mb-5">
                     <label for="runtimeSourceSelect" class="field-label">แหล่งคำนวณ Runtime</label>
                     <select id="runtimeSourceSelect" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl input-focus transition-all" onchange="setRuntimeSource(this.value)">
                         <option value="formula">สูตร Ah (ค่าประมาณ)</option>
@@ -601,7 +602,7 @@
                     <button type="button" class="mt-2 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-700" onclick="clearRuntimeCurve()">ล้างข้อมูลเส้นโค้ง</button>
                 </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div id="siteRuntimeFormulaFields" class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div class="runtime-formula-field">
                         <label for="runtimeBatteryAh" class="block text-gray-700 font-medium mb-2">ความจุแบตเตอรี่ (Ah)</label>
                         <input type="number" id="runtimeBatteryAh" name="runtimeBatteryAh" min="0" step="any"
@@ -633,6 +634,8 @@
                     class="w-full mt-6 py-4 btn-primary text-white rounded-xl font-bold text-lg">
                     คำนวณ Runtime และสร้างกราฟ
                 </button>
+
+                <div id="groupRuntimeResults" class="hidden mt-6 space-y-4"></div>
 
                 <div id="runtimeResult" class="hidden mt-6 p-6 result-highlight rounded-xl">
                     <p id="runtimeResultDescription" class="text-gray-700 text-center mb-2">ระยะเวลาสำรองไฟโดยประมาณสำหรับโหลด <span
@@ -670,10 +673,12 @@
                 <div class="summary-card p-6 rounded-xl mb-6">
                     <h3 id="summaryOverviewHeading" class="text-xl font-bold text-green-700 mb-4">สรุปค่าประมาณสำหรับเลือก UPS</h3>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div class="enterprise-only bg-white p-4 rounded-lg shadow-sm">
+                        <div id="siteLoadTotalCard" class="enterprise-only bg-white p-4 rounded-lg shadow-sm">
                             <p class="text-gray-500 text-sm"><span class="site-scope-label hidden">ทั้งไซต์ · </span>โหลดรวม</p>
                             <p id="summaryTotalLoad" class="text-2xl font-bold text-gray-800">0 W</p>
                         </div>
+                    </div>
+                    <div id="siteUpsOverview" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                         <div class="bg-white p-4 rounded-lg shadow-sm">
                             <p class="text-gray-500 text-sm"><span class="site-scope-label hidden">ทั้งไซต์ · </span>VA คัดกรอง (PF 0.8 +30%)</p>
                             <p id="summaryUpsVA" class="text-2xl font-bold text-green-600">0 VA</p>
@@ -707,7 +712,7 @@
                     </div>
                 </div>
 
-                <div class="bg-blue-50 border border-blue-200 p-4 rounded-xl mb-6">
+                <div id="siteUpsRecommendations" class="bg-blue-50 border border-blue-200 p-4 rounded-xl mb-6">
                     <h4 class="font-bold text-blue-700 mb-2">ข้อเสนอแนะจากค่าประมาณ</h4>
                     <p class="field-help mb-3">ใช้เป็นแนวทางคัดกรองเบื้องต้น โปรดตรวจสอบกำลัง W/VA และ Runtime กับข้อมูลผู้ผลิต</p>
                     <ul id="recommendations" class="text-blue-600 text-sm space-y-1">
@@ -870,12 +875,14 @@
         }
 
         function updateRuntimeSourceControls() {
-            const useManufacturerCurve = currentMode === 'enterprise' && runtimeSource === 'manufacturer';
+            const grouped = groups.length > 0;
+            const useManufacturerCurve = currentMode === 'enterprise' && runtimeSource === 'manufacturer' && !grouped;
             const sourceSelect = document.getElementById('runtimeSourceSelect');
             if (sourceSelect) sourceSelect.value = runtimeSource;
             document.querySelectorAll('.runtime-formula-field').forEach(field => field.classList.toggle('hidden', useManufacturerCurve));
             const curvePanel = document.getElementById('manufacturerCurvePanel');
-            if (curvePanel) curvePanel.classList.toggle('hidden', !useManufacturerCurve);
+            if (curvePanel) curvePanel.classList.toggle('hidden', grouped || !useManufacturerCurve);
+            syncGroupedStepVisibility();
             const basis = useManufacturerCurve
                 ? runtimeCurve
                     ? `กราฟที่นำเข้า (อ้างอิงผู้ผลิตตามที่ระบุ · แทรกเชิงเส้น) · ${runtimeCurve.model} · ${runtimeCurve.batteryConfig}`
@@ -1038,6 +1045,12 @@
 
         function updateDashboardMetrics() {
             document.getElementById('dashboardLoad').textContent = `${calculatedData.totalLoad} W`;
+            if (groups.length) {
+                document.getElementById('dashboardRuntimeLabel').textContent = 'Runtime รายกลุ่ม';
+                document.getElementById('dashboardBattery').textContent = 'รายกลุ่ม';
+                document.getElementById('dashboardRuntime').textContent = 'รายกลุ่ม';
+                return;
+            }
             document.getElementById('dashboardRuntimeLabel').textContent = currentMode === 'enterprise' && runtimeSource === 'manufacturer'
                 ? 'Runtime จากกราฟที่นำเข้า' : 'Runtime โดยประมาณ';
             document.getElementById('dashboardBattery').textContent = calculatedData.batteryAh > 0
@@ -1195,13 +1208,17 @@
                 return;
             }
             const firstGroup = groups.length === 0;
-            const group = { id: nextGroupId(), name };
+            const group = createDeviceGroup(nextGroupId(), name, firstGroup && currentMode === 'enterprise'
+                && runtimeSource === 'manufacturer' && runtimeCurve
+                ? { runtimeSource: 'manufacturer', runtimeCurve }
+                : {});
             groups.push(group);
             if (input) input.value = '';
             setDeviceGroupError('');
             renderDeviceGroups();
             syncDeviceGroupControls();
             if (firstGroup) assignAllDevicesToGroup(group.id);
+            updateSiteScopeLabels();
             updateTotalLoad();
             document.getElementById(`device-group-name-${group.id}`)?.focus();
         }
@@ -1234,6 +1251,7 @@
             setDeviceGroupError('');
             renderDeviceGroups();
             syncDeviceGroupControls();
+            updateSiteScopeLabels();
             updateTotalLoad();
         }
 
@@ -1255,11 +1273,75 @@
             return false;
         }
 
+        function createDeviceGroup(id, name, extras = {}) {
+            const runtimeSourceValue = extras.runtimeSource === 'manufacturer' ? 'manufacturer' : 'formula';
+            return {
+                id,
+                name,
+                runtimeBatteryAh: extras.runtimeBatteryAh === undefined ? null : extras.runtimeBatteryAh,
+                runtimeSource: runtimeSourceValue,
+                runtimeCurve: extras.runtimeCurve ? extras.runtimeCurve : null,
+            };
+        }
+
+        function hydrateImportedGroups(importedGroups, siteSource, siteCurve) {
+            return (Array.isArray(importedGroups) ? importedGroups : []).map(group => createDeviceGroup(group.id, group.name, {
+                runtimeBatteryAh: group.runtimeBatteryAh === undefined ? null : group.runtimeBatteryAh,
+                runtimeSource: group.runtimeSource || (siteSource === 'manufacturer' && siteCurve ? 'manufacturer' : 'formula'),
+                runtimeCurve: group.runtimeCurve || (siteSource === 'manufacturer' && siteCurve && !group.runtimeSource
+                    ? siteCurve : group.runtimeCurve || null),
+            }));
+        }
+
+        function currentGroupedBreakdown() {
+            return UPScalculations.calculateGroupedLoadBreakdown(
+                devices,
+                groups,
+                calculatedData.forecastValue,
+                calculatedData.forecastUnit || '%',
+            );
+        }
+
+        function groupRuntimeCurvePoints(group) {
+            if (currentMode !== 'enterprise') return null;
+            if (group && group.runtimeSource === 'manufacturer' && group.runtimeCurve) return group.runtimeCurve.points;
+            return null;
+        }
+
+        function syncGroupedStepVisibility() {
+            const grouped = groups.length > 0;
+            const siteBatteryPowerField = document.getElementById('siteBatteryPowerField');
+            const groupBatteryResults = document.getElementById('groupBatteryResults');
+            const siteRuntimeSourceField = document.getElementById('siteRuntimeSourceField');
+            const siteRuntimeFormulaFields = document.getElementById('siteRuntimeFormulaFields');
+            const groupRuntimeResults = document.getElementById('groupRuntimeResults');
+            const siteUpsOverview = document.getElementById('siteUpsOverview');
+            const siteUpsRecommendations = document.getElementById('siteUpsRecommendations');
+            const siteLoadTotalCard = document.getElementById('siteLoadTotalCard');
+            if (siteBatteryPowerField) siteBatteryPowerField.classList.toggle('hidden', grouped);
+            if (groupBatteryResults) groupBatteryResults.classList.toggle('hidden', !grouped);
+            if (siteRuntimeSourceField) siteRuntimeSourceField.classList.toggle('hidden', grouped);
+            if (siteRuntimeFormulaFields) siteRuntimeFormulaFields.classList.toggle('hidden', grouped);
+            if (groupRuntimeResults) groupRuntimeResults.classList.toggle('hidden', !grouped);
+            if (siteUpsOverview) siteUpsOverview.classList.toggle('hidden', grouped);
+            if (siteUpsRecommendations) siteUpsRecommendations.classList.toggle('hidden', grouped);
+            if (siteLoadTotalCard) {
+                siteLoadTotalCard.classList.toggle('enterprise-only', !grouped);
+                siteLoadTotalCard.classList.toggle('hidden', false);
+            }
+            if (grouped) {
+                document.getElementById('batteryResult')?.classList.add('hidden');
+                document.getElementById('runtimeResult')?.classList.add('hidden');
+                document.getElementById('chartContainer')?.classList.add('hidden');
+            }
+        }
+
         function updateSiteScopeLabels() {
             const grouped = groups.length > 0;
             document.querySelectorAll('.site-scope-label').forEach(label => label.classList.toggle('hidden', !grouped));
             const heading = document.getElementById('summaryOverviewHeading');
-            if (heading) heading.textContent = grouped ? 'สรุปค่าประมาณทั้งไซต์' : 'สรุปค่าประมาณสำหรับเลือก UPS';
+            if (heading) heading.textContent = grouped ? 'โหลดรวมทั้งไซต์' : 'สรุปค่าประมาณสำหรับเลือก UPS';
+            syncGroupedStepVisibility();
         }
 
         // Device Management
@@ -1562,6 +1644,7 @@
                 runtimeChart = null;
             }
             calculateBatteryAh();
+            if (groups.length && currentStep >= 3) calculateRuntime();
         }
 
         function calculateBatteryAh() {
@@ -1582,7 +1665,12 @@
                         : 'ตรวจสอบโหลด เวลา แรงดัน และประสิทธิภาพ';
                 batteryResultText.classList.remove('text-4xl');
                 batteryResultText.classList.add('text-base');
-                document.getElementById('batteryResult').classList.remove('hidden');
+                if (groups.length) {
+                    document.getElementById('batteryResult').classList.add('hidden');
+                    renderGroupBatteryResults();
+                } else {
+                    document.getElementById('batteryResult').classList.remove('hidden');
+                }
                 updateDashboardMetrics();
                 if (currentStep === 4) updateSummary();
                 return;
@@ -1595,13 +1683,78 @@
             calculatedData.backupTime = Number(timeMin);
 
             document.getElementById('batteryAhResult').textContent = `${calculatedData.batteryAh} Ah`;
-            document.getElementById('batteryResult').classList.remove('hidden');
+            if (groups.length) {
+                document.getElementById('batteryResult').classList.add('hidden');
+                renderGroupBatteryResults();
+            } else {
+                document.getElementById('batteryResult').classList.remove('hidden');
+                document.getElementById('groupBatteryResults')?.classList.add('hidden');
+            }
             updateDashboardMetrics();
             if (currentStep === 4) updateSummary();
         }
 
+        function groupedBatteryReady() {
+            if (!groups.length) return Number.isFinite(calculatedData.batteryAh);
+            const grouped = currentGroupedBreakdown();
+            if (!grouped.site.valid) return false;
+            const timeMin = document.getElementById('backupTimeMin').value;
+            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
+            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
+            const loaded = grouped.groups.filter(group => group.totalLoad > 0);
+            return loaded.length > 0 && loaded.every(group =>
+                Number.isFinite(UPScalculations.calculateBatteryAh(group.totalLoad, timeMin, voltage, efficiency)));
+        }
+
+        function renderGroupBatteryResults() {
+            const container = document.getElementById('groupBatteryResults');
+            if (!container) return;
+            container.replaceChildren();
+            if (!groups.length) {
+                container.classList.add('hidden');
+                return;
+            }
+            container.classList.remove('hidden');
+            const grouped = currentGroupedBreakdown();
+            const timeMin = document.getElementById('backupTimeMin').value;
+            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
+            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
+            grouped.groups.forEach(group => {
+                const card = document.createElement('section');
+                card.className = 'p-4 bg-white border border-slate-200 rounded-xl';
+                const heading = document.createElement('h3');
+                heading.className = 'text-lg font-bold text-slate-800';
+                heading.textContent = `กลุ่ม ${group.name}`;
+                const load = document.createElement('p');
+                load.className = 'field-help mt-2';
+                load.textContent = group.totalLoad > 0
+                    ? `โหลดกลุ่ม ${group.totalLoad} W`
+                    : 'ยังไม่มีโหลดในกลุ่มนี้';
+                const ah = document.createElement('p');
+                ah.className = 'text-2xl font-bold text-amber-600 mt-2';
+                if (group.totalLoad > 0) {
+                    const batteryAh = UPScalculations.calculateBatteryAh(group.totalLoad, timeMin, voltage, efficiency);
+                    ah.textContent = Number.isFinite(batteryAh) ? `${batteryAh} Ah` : 'คำนวณ Ah ของกลุ่มนี้ไม่ได้';
+                } else {
+                    ah.textContent = '— Ah';
+                }
+                const help = document.createElement('p');
+                help.className = 'field-help mt-2';
+                help.textContent = 'ความจุนี้เป็นของ UPS กลุ่มนี้ ไม่ใช่แบตเตอรี่ทั้งไซต์';
+                card.append(heading, load, ah, help);
+                container.append(card);
+            });
+        }
+
         // Runtime Calculator
         function calculateRuntime() {
+            if (groups.length) {
+                renderGroupRuntimeResults();
+                calculatedData.runtime = null;
+                updateDashboardMetrics();
+                if (currentStep === 4) updateSummary();
+                return;
+            }
             const capacityInput = document.getElementById('runtimeBatteryAh').value;
             const batteryAh = capacityInput === '' ? calculatedData.batteryAh : capacityInput;
             const voltage = currentMode === 'basic' ? 12 : document.getElementById('runtimeVoltage').value;
@@ -1874,16 +2027,280 @@
 
         function currentGroupedUpsSearchInput() {
             const site = currentUpsSearchInput();
-            const capacityInput = document.getElementById('runtimeBatteryAh').value;
+            const backupTimeMin = Number(document.getElementById('backupTimeMin').value);
+            const voltage = currentMode === 'basic' ? 12 : Number(document.getElementById('batteryVoltage').value);
+            const efficiency = currentMode === 'basic' ? 85 : Number(document.getElementById('upsEfficiency').value);
             return {
                 ...site,
                 devices,
-                groups,
+                groups: groups.map(group => ({
+                    ...group,
+                    runtimeSource: currentMode === 'enterprise' && group.runtimeSource === 'manufacturer'
+                        ? 'manufacturer' : 'formula',
+                })),
                 forecastValue: calculatedData.forecastValue,
                 forecastUnit: calculatedData.forecastUnit || '%',
+                backupTimeMin: Number.isFinite(backupTimeMin) ? backupTimeMin : site.backupTimeMin,
+                voltage: Number.isFinite(voltage) ? voltage : site.voltage,
+                efficiency: Number.isFinite(efficiency) ? efficiency : site.efficiency,
+                runtimeVoltage: currentMode === 'basic' ? 12 : Number(document.getElementById('runtimeVoltage').value) || voltage,
+                runtimeEfficiency: currentMode === 'basic' ? 85 : Number(document.getElementById('runtimeEfficiency').value) || efficiency,
                 runtimeCurvePoints: runtimeCurve ? runtimeCurve.points : null,
-                runtimeBatteryWasAutoFilled: runtimeBatteryWasAutoFilled || capacityInput === '',
+                runtimeBatteryWasAutoFilled: true,
             };
+        }
+
+        function groupRequiredAh(groupBreakdown) {
+            const timeMin = document.getElementById('backupTimeMin').value;
+            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
+            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
+            if (!groupBreakdown || !(groupBreakdown.totalLoad > 0)) return null;
+            return UPScalculations.calculateBatteryAh(groupBreakdown.totalLoad, timeMin, voltage, efficiency);
+        }
+
+        function handleGroupRuntimeBatteryInput(groupId, value) {
+            const group = groups.find(item => item.id === groupId);
+            if (!group) return;
+            const trimmed = typeof value === 'string' ? value.trim() : value;
+            group.runtimeBatteryAh = trimmed === '' || trimmed === null || trimmed === undefined ? null : trimmed;
+            calculateRuntime();
+        }
+
+        function setGroupRuntimeSource(groupId, source) {
+            const group = groups.find(item => item.id === groupId);
+            if (!group || currentMode !== 'enterprise' || !['formula', 'manufacturer'].includes(source)) return;
+            group.runtimeSource = source;
+            renderGroupRuntimeResults();
+            calculateRuntime();
+        }
+
+        function refreshGroupRuntimeCurveMetadata(groupId) {
+            const group = groups.find(item => item.id === groupId);
+            if (!group || !group.runtimeCurve) return;
+            const metadata = {
+                model: document.getElementById(`group-runtime-curve-model-${groupId}`)?.value,
+                batteryConfig: document.getElementById(`group-runtime-curve-battery-${groupId}`)?.value,
+                source: document.getElementById(`group-runtime-curve-source-${groupId}`)?.value,
+                conditions: document.getElementById(`group-runtime-curve-conditions-${groupId}`)?.value,
+            };
+            if (UPScalculations.runtimeCurveMetadataMatches(group.runtimeCurve, metadata)) return;
+            group.runtimeCurve = null;
+            const status = document.getElementById(`group-runtime-curve-status-${groupId}`);
+            if (status) status.textContent = 'ข้อมูลรุ่นหรือแหล่งอ้างอิงเปลี่ยนแล้ว กรุณานำเข้า CSV ใหม่เพื่อผูกข้อมูลให้ตรงกัน';
+            calculateRuntime();
+        }
+
+        function importGroupRuntimeCurve(groupId, event) {
+            const group = groups.find(item => item.id === groupId);
+            const file = event.target.files && event.target.files[0];
+            if (!group || !file) return;
+            const status = document.getElementById(`group-runtime-curve-status-${groupId}`);
+            const selectedMetadata = {
+                model: document.getElementById(`group-runtime-curve-model-${groupId}`)?.value || '',
+                batteryConfig: document.getElementById(`group-runtime-curve-battery-${groupId}`)?.value || '',
+                source: document.getElementById(`group-runtime-curve-source-${groupId}`)?.value || '',
+                conditions: document.getElementById(`group-runtime-curve-conditions-${groupId}`)?.value || '',
+            };
+            if (file.size > 256_000) {
+                if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                    new Error('ไฟล์ CSV ต้องไม่เกิน 256 KB'), group.runtimeCurve && group.runtimeCurve.model,
+                );
+                event.target.value = '';
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (loadEvent) {
+                try {
+                    const points = UPScalculations.parseRuntimeCurveCsv(String(loadEvent.target.result || ''));
+                    group.runtimeCurve = UPScalculations.normalizeRuntimeCurveData({
+                        ...selectedMetadata,
+                        points,
+                    });
+                    group.runtimeSource = 'manufacturer';
+                    if (status) status.textContent = `โหลดแล้ว ${points.length} จุด (${points[0].loadW}–${points[points.length - 1].loadW} W)`;
+                    calculateRuntime();
+                } catch (error) {
+                    if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                        error, group.runtimeCurve && group.runtimeCurve.model,
+                    );
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.onerror = function () {
+                if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                    new Error('อ่านไฟล์ไม่ได้ กรุณาเลือก CSV อีกครั้ง'), group.runtimeCurve && group.runtimeCurve.model,
+                );
+                event.target.value = '';
+            };
+            reader.readAsText(file, 'UTF-8');
+            event.target.value = '';
+        }
+
+        function clearGroupRuntimeCurve(groupId) {
+            const group = groups.find(item => item.id === groupId);
+            if (!group) return;
+            group.runtimeCurve = null;
+            group.runtimeSource = 'formula';
+            renderGroupRuntimeResults();
+            calculateRuntime();
+        }
+
+        function renderGroupRuntimeResults() {
+            const container = document.getElementById('groupRuntimeResults');
+            if (!container) return;
+            const activeId = document.activeElement && document.activeElement.id;
+            const activeValue = document.activeElement && 'value' in document.activeElement
+                ? document.activeElement.value : null;
+            container.replaceChildren();
+            if (!groups.length) {
+                container.classList.add('hidden');
+                return;
+            }
+            container.classList.remove('hidden');
+            document.getElementById('runtimeResult')?.classList.add('hidden');
+            document.getElementById('chartContainer')?.classList.add('hidden');
+            const grouped = currentGroupedBreakdown();
+            const groupedSpecs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
+            const voltage = currentMode === 'basic' ? 12 : document.getElementById('runtimeVoltage').value;
+            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('runtimeEfficiency').value;
+            grouped.groups.forEach(groupBreakdown => {
+                const group = groups.find(item => item.id === groupBreakdown.id);
+                if (!group) return;
+                const spec = groupedSpecs.find(item => item.groupId === group.id)?.spec;
+                const requiredAh = groupRequiredAh(groupBreakdown);
+                const card = document.createElement('section');
+                card.className = 'p-4 bg-white border border-slate-200 rounded-xl';
+                card.dataset.groupId = group.id;
+                const heading = document.createElement('h3');
+                heading.className = 'text-lg font-bold text-slate-800';
+                heading.textContent = `Runtime กลุ่ม ${group.name}`;
+                const load = document.createElement('p');
+                load.className = 'field-help mt-2';
+                load.textContent = groupBreakdown.totalLoad > 0
+                    ? `โหลดกลุ่ม ${groupBreakdown.totalLoad} W`
+                    : 'ยังไม่มีโหลดในกลุ่มนี้';
+                card.append(heading, load);
+
+                if (currentMode === 'enterprise') {
+                    const sourceLabel = document.createElement('label');
+                    sourceLabel.className = 'field-label mt-3';
+                    sourceLabel.htmlFor = `group-runtime-source-${group.id}`;
+                    sourceLabel.textContent = 'แหล่งคำนวณ Runtime ของกลุ่มนี้';
+                    const sourceSelect = document.createElement('select');
+                    sourceSelect.id = `group-runtime-source-${group.id}`;
+                    sourceSelect.className = 'w-full px-4 py-3 border-2 border-gray-200 rounded-xl input-focus transition-all';
+                    sourceSelect.innerHTML = '<option value="formula">สูตร Ah (ค่าประมาณ)</option><option value="manufacturer">กราฟ Runtime ที่นำเข้า (อ้างอิงผู้ผลิต)</option>';
+                    sourceSelect.value = group.runtimeSource === 'manufacturer' ? 'manufacturer' : 'formula';
+                    sourceSelect.addEventListener('change', () => setGroupRuntimeSource(group.id, sourceSelect.value));
+                    card.append(sourceLabel, sourceSelect);
+                }
+
+                const useCurve = currentMode === 'enterprise' && group.runtimeSource === 'manufacturer';
+                if (useCurve) {
+                    const curveBox = document.createElement('div');
+                    curveBox.className = 'mt-3 p-4 rounded-xl border border-indigo-200 bg-indigo-50';
+                    const curveHelp = document.createElement('p');
+                    curveHelp.className = 'field-help mb-3';
+                    curveHelp.textContent = 'นำเข้า CSV ของกลุ่มนี้เท่านั้น กราฟของกลุ่มอื่นจะไม่เปลี่ยน';
+                    const grid = document.createElement('div');
+                    grid.className = 'grid grid-cols-1 md:grid-cols-2 gap-4';
+                    const fields = [
+                        ['model', 'รุ่น UPS', group.runtimeCurve ? group.runtimeCurve.model : ''],
+                        ['battery', 'ชุดแบตเตอรี่', group.runtimeCurve ? group.runtimeCurve.batteryConfig : ''],
+                        ['source', 'แหล่งอ้างอิงที่ผู้ใช้ระบุ', group.runtimeCurve ? group.runtimeCurve.source : ''],
+                        ['conditions', 'เงื่อนไขทดสอบ (ถ้ามี)', group.runtimeCurve ? group.runtimeCurve.conditions : ''],
+                    ];
+                    fields.forEach(([key, labelText, value]) => {
+                        const wrap = document.createElement('div');
+                        const label = document.createElement('label');
+                        label.className = 'field-label';
+                        label.htmlFor = `group-runtime-curve-${key}-${group.id}`;
+                        label.textContent = labelText;
+                        const input = document.createElement('input');
+                        input.type = 'text';
+                        input.id = `group-runtime-curve-${key}-${group.id}`;
+                        input.className = 'w-full px-3 py-2 border border-gray-300 rounded-lg input-focus';
+                        input.value = value || '';
+                        input.addEventListener('input', () => refreshGroupRuntimeCurveMetadata(group.id));
+                        wrap.append(label, input);
+                        grid.append(wrap);
+                    });
+                    const fileWrap = document.createElement('div');
+                    fileWrap.className = 'md:col-span-2';
+                    const fileLabel = document.createElement('label');
+                    fileLabel.className = 'field-label';
+                    fileLabel.htmlFor = `group-runtime-curve-file-${group.id}`;
+                    fileLabel.textContent = 'ไฟล์ Runtime CSV';
+                    const fileInput = document.createElement('input');
+                    fileInput.type = 'file';
+                    fileInput.id = `group-runtime-curve-file-${group.id}`;
+                    fileInput.accept = '.csv,text/csv';
+                    fileInput.className = 'block w-full text-sm text-slate-700';
+                    fileInput.addEventListener('change', event => importGroupRuntimeCurve(group.id, event));
+                    fileWrap.append(fileLabel, fileInput);
+                    grid.append(fileWrap);
+                    const status = document.createElement('p');
+                    status.id = `group-runtime-curve-status-${group.id}`;
+                    status.className = 'field-help mt-3';
+                    status.setAttribute('role', 'status');
+                    status.textContent = group.runtimeCurve
+                        ? `โหลดแล้ว ${group.runtimeCurve.points.length} จุด (${group.runtimeCurve.points[0].loadW}–${group.runtimeCurve.points[group.runtimeCurve.points.length - 1].loadW} W)`
+                        : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้';
+                    const clearButton = document.createElement('button');
+                    clearButton.type = 'button';
+                    clearButton.className = 'mt-2 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-700';
+                    clearButton.textContent = 'ล้างข้อมูลเส้นโค้งของกลุ่มนี้';
+                    clearButton.addEventListener('click', () => clearGroupRuntimeCurve(group.id));
+                    curveBox.append(curveHelp, grid, status, clearButton);
+                    card.append(curveBox);
+                } else {
+                    const ahLabel = document.createElement('label');
+                    ahLabel.className = 'field-label mt-3';
+                    ahLabel.htmlFor = `group-runtime-ah-${group.id}`;
+                    ahLabel.textContent = 'ความจุแบตเตอรี่ของกลุ่มนี้ (Ah)';
+                    const ahInput = document.createElement('input');
+                    ahInput.type = 'number';
+                    ahInput.id = `group-runtime-ah-${group.id}`;
+                    ahInput.min = '0';
+                    ahInput.step = 'any';
+                    ahInput.className = 'w-full px-4 py-3 border-2 border-gray-200 rounded-xl input-focus transition-all';
+                    ahInput.value = group.runtimeBatteryAh === null || group.runtimeBatteryAh === undefined
+                        ? (requiredAh === null ? '' : String(requiredAh))
+                        : String(group.runtimeBatteryAh);
+                    ahInput.addEventListener('input', () => handleGroupRuntimeBatteryInput(group.id, ahInput.value));
+                    const ahHelp = document.createElement('p');
+                    ahHelp.className = 'field-help mt-1';
+                    ahHelp.textContent = group.runtimeBatteryAh === null || group.runtimeBatteryAh === undefined
+                        ? 'ค่าอัตโนมัติจาก Ah ที่กลุ่มนี้ต้องการ แก้ได้โดยไม่กระทบกลุ่มอื่น'
+                        : `คำนวณ Runtime จาก ${group.runtimeBatteryAh} Ah · ${voltage} V · ประสิทธิภาพ ${efficiency}%`;
+                    card.append(ahLabel, ahInput, ahHelp);
+                }
+
+                const runtime = document.createElement('p');
+                runtime.className = 'text-2xl font-bold text-amber-600 mt-3';
+                runtime.id = `group-runtime-minutes-${group.id}`;
+                if (spec && spec.status === 'ready' && Number.isFinite(spec.estimatedRuntimeMinutes)) {
+                    runtime.textContent = `${formatRuntimeMinutes(spec.estimatedRuntimeMinutes)} นาที`;
+                } else if (!(groupBreakdown.totalLoad > 0)) {
+                    runtime.textContent = '— นาที';
+                } else {
+                    runtime.textContent = 'ยังคำนวณ Runtime ของกลุ่มนี้ไม่ได้';
+                }
+                card.append(runtime);
+                container.append(card);
+            });
+            if (activeId) {
+                const restored = document.getElementById(activeId);
+                if (restored) {
+                    if (activeValue !== null && 'value' in restored && restored.type !== 'file') restored.value = activeValue;
+                    restored.focus();
+                    if (typeof restored.setSelectionRange === 'function' && restored.type !== 'number') {
+                        const end = String(restored.value || '').length;
+                        restored.setSelectionRange(end, end);
+                    }
+                }
+            }
         }
 
         function renderGroupUpsSearchSpecs() {
@@ -2041,6 +2458,7 @@
             recommendations.push('คัดลอกสเปกด้านล่างไปค้นหารุ่นในรายการสินค้าของคุณเอง');
 
             document.getElementById('recommendations').innerHTML = recommendations.map(r => `<li>${r}</li>`).join('');
+            updateSiteScopeLabels();
             renderUpsSearchSpec();
             updateDashboardMetrics();
         }
@@ -2070,7 +2488,7 @@
             }
             if (currentStep === 2) {
                 calculateBatteryAh();
-                if (!Number.isFinite(calculatedData.batteryAh)) {
+                if (!groupedBatteryReady()) {
                     document.getElementById('backupTimeMin').focus();
                     return;
                 }
@@ -2125,7 +2543,7 @@
             if (step >= 3) {
                 document.getElementById('batteryPowerW').value = calculatedData.totalLoad;
                 calculateBatteryAh();
-                if (!Number.isFinite(calculatedData.batteryAh)) {
+                if (!groupedBatteryReady()) {
                     currentStep = 2;
                     showStep(2);
                     document.getElementById('backupTimeMin').focus();
@@ -2157,6 +2575,24 @@
         }
 
         function focusRuntimeIssue() {
+            if (groups.length) {
+                const grouped = currentGroupedBreakdown();
+                const problem = grouped.groups.find(groupBreakdown => {
+                    if (!(groupBreakdown.totalLoad > 0)) return false;
+                    const spec = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput())
+                        .find(item => item.groupId === groupBreakdown.id)?.spec;
+                    return !spec || spec.status !== 'ready' || !Number.isFinite(spec.estimatedRuntimeMinutes);
+                });
+                if (problem) {
+                    const group = groups.find(item => item.id === problem.id);
+                    if (group && currentMode === 'enterprise' && group.runtimeSource === 'manufacturer') {
+                        document.getElementById(`group-runtime-curve-file-${group.id}`)?.focus();
+                        return;
+                    }
+                    document.getElementById(`group-runtime-ah-${problem.id}`)?.focus();
+                    return;
+                }
+            }
             if (currentMode === 'enterprise' && runtimeSource === 'manufacturer') {
                 document.getElementById(runtimeCurve ? 'runtimeSourceSelect' : 'runtimeCurveFile').focus();
                 return;
@@ -2232,10 +2668,10 @@
                 // Pre-fill and auto-calculate battery
                 document.getElementById('batteryPowerW').value = calculatedData.totalLoad;
                 calculateBatteryAh();
-                document.getElementById('batteryResult').classList.remove('hidden');
+                if (!groups.length) document.getElementById('batteryResult').classList.remove('hidden');
             } else if (step === 3) {
                 // Pre-fill and auto-calculate runtime
-                syncRuntimeBatteryAh();
+                if (!groups.length) syncRuntimeBatteryAh();
                 document.getElementById('runtimeVoltage').value = calculatedData.voltage;
                 document.getElementById('runtimeEfficiency').value = calculatedData.efficiency;
                 document.getElementById('runtimePowerW').value = calculatedData.totalLoad;
@@ -2294,6 +2730,8 @@
             renderDeviceGroups();
             addDevice();
             updateSiteScopeLabels();
+            document.getElementById('groupBatteryResults')?.replaceChildren();
+            document.getElementById('groupRuntimeResults')?.replaceChildren();
             document.getElementById('upsSpecPanel').classList.remove('hidden');
             document.getElementById('groupUpsSpecPanels').classList.add('hidden');
             document.getElementById('groupUpsSpecPanels').replaceChildren();
@@ -2464,7 +2902,7 @@
                     runtimeCurveImportVersion++;
                     currentStep = 1;
                     devices = normalized.devices;
-                    groups = Array.isArray(normalized.groups) ? normalized.groups : [];
+                    groups = hydrateImportedGroups(normalized.groups, normalized.runtimeSource, normalized.runtimeCurve);
                     groupIdCounter = 0;
                     syncGroupIdCounter();
                     runtimeSource = normalized.runtimeSource;
@@ -2506,6 +2944,7 @@
                     document.getElementById('newDeviceGroupName').value = '';
                     setDeviceGroupError('');
                     renderDeviceGroups();
+                    updateSiteScopeLabels();
                     deviceIdCounter = 0;
 
                     devices.forEach(device => {
