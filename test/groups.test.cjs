@@ -455,6 +455,21 @@ function exportAndImport(payload) {
     return { exported, imported: calculations.normalizeImportData(exported) };
 }
 
+test('ungrouped basic export keeps a stored manufacturer curve the way main does', () => {
+    const exported = calculations.buildExportData({
+        mode: 'basic',
+        devices: [{ name: 'Router', load: 150, unit: 'W', plugs: 1 }],
+        calculatedData: { forecastValue: 0, forecastUnit: '%' },
+        settings: { backupTime: 60, voltage: 12, efficiency: 85, runtimeBatteryAh: null },
+        runtimeSource: 'manufacturer',
+        runtimeCurve: curveFixture,
+    });
+    assert.equal(exported.mode, 'basic');
+    assert.equal(exported.runtimeSource, 'formula');
+    assert.equal(exported.runtimeCurve.model, 'GXE 1000');
+    assert.equal(exported.runtimeCurve.points.length, 2);
+});
+
 test('basic export succeeds when a group still carries a manufacturer curve and round-trips the formula runtime basic mode uses', () => {
     const { exported, imported } = exportAndImport({
         mode: 'basic',
