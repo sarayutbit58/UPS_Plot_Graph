@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const calculations = require('../calculations.js');
 const specApi = require('../spec.js');
 
@@ -92,6 +94,17 @@ test('uncomputable screening VA is reported in Thai instead of a made-up number'
     assert.equal(calculations.recommendUpsVA(1e308), null);
     assert.match(spec.copyText, /คำนวณ VA คัดกรองไม่ได้/);
     assert.doesNotMatch(spec.copyText, /VA ขึ้นไป/);
+});
+
+test('static calculator files make no backend requests and do not load catalog clients', () => {
+    const files = ['index.html', 'calculations.js', 'spec.js'].map(name =>
+        fs.readFileSync(path.join(__dirname, '..', name), 'utf8'));
+    for (const source of files) {
+        assert.equal(source.includes('fetch('), false);
+        assert.equal(source.includes('/api/'), false);
+        assert.equal(source.includes('catalog.js'), false);
+        assert.equal(source.includes('optimization.js'), false);
+    }
 });
 
 test('copy text labels battery, runtime, voltage, and efficiency as estimates', () => {
