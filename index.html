@@ -703,7 +703,7 @@
                     <p id="upsSpecMessage" class="field-help mt-3" role="status" aria-live="polite"></p>
                     <dl id="upsSpecRows" class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"></dl>
                     <label for="upsSpecCopyText" class="field-label mt-4">ข้อความสำหรับคัดลอก</label>
-                    <textarea id="upsSpecCopyText" readonly rows="18" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"></textarea>
+                    <textarea id="upsSpecCopyText" readonly rows="18" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg overflow-hidden"></textarea>
                     <div class="flex flex-wrap items-center gap-3 mt-3">
                         <button id="upsSpecCopyButton" type="button" onclick="copyUpsSearchSpec()" class="min-h-[44px] px-5 py-2 btn-primary text-white rounded-lg">คัดลอกสเปก</button>
                         <p id="upsSpecCopyStatus" class="field-help" role="status" aria-live="polite"></p>
@@ -795,6 +795,14 @@
             addDevice(); // Add first device
             setMode('basic');
             showStep(currentStep);
+        });
+
+        window.addEventListener('resize', function () {
+            if (currentStep !== 4) return;
+            const copyText = document.getElementById('upsSpecCopyText');
+            if (!copyText) return;
+            copyText.style.height = 'auto';
+            copyText.style.height = copyText.scrollHeight + 'px';
         });
 
         function setMode(mode, preserveEnterpriseSettings = false) {
@@ -1577,6 +1585,8 @@
                 rows.append(wrap);
             }
             copyText.value = spec.copyText;
+            copyText.style.height = 'auto';
+            copyText.style.height = copyText.scrollHeight + 'px';
             copyStatus.textContent = '';
         }
 
