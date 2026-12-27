@@ -1049,7 +1049,7 @@
         const activeBackupTime = canonicalNumericOrRaw(rawBackupTime);
         const activeVoltage = canonicalNumericOrRaw(rawVoltage);
         const activeEfficiency = canonicalNumericOrRaw(rawEfficiency);
-        const normalizedRuntimeCurve = hasGroups || exportMode === 'basic'
+        const normalizedRuntimeCurve = hasGroups
             ? null
             : normalizeRuntimeCurveData(runtimeCurve);
         const batteryAh = breakdown.valid && breakdown.totalLoad > 0

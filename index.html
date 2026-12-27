@@ -1260,6 +1260,7 @@
             renderDeviceGroups();
             syncDeviceGroupControls();
             updateSiteScopeLabels();
+            updateRuntimeSourceControls();
             updateTotalLoad();
         }
 
@@ -2124,9 +2125,10 @@
             const selectedMetadata = readGroupRuntimeCurveDraft(groupId);
             group.runtimeCurveDraft = selectedMetadata;
             if (file.size > 256_000) {
-                if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                group.runtimeCurveStatus = UPScalculations.runtimeCurveImportFailureMessage(
                     new Error('ไฟล์ CSV ต้องไม่เกิน 256 KB'), group.runtimeCurve && group.runtimeCurve.model,
                 );
+                if (status) status.textContent = group.runtimeCurveStatus;
                 event.target.value = '';
                 return;
             }
@@ -2144,17 +2146,19 @@
                     if (status) status.textContent = group.runtimeCurveStatus;
                     calculateRuntime();
                 } catch (error) {
-                    if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                    group.runtimeCurveStatus = UPScalculations.runtimeCurveImportFailureMessage(
                         error, group.runtimeCurve && group.runtimeCurve.model,
                     );
+                    if (status) status.textContent = group.runtimeCurveStatus;
                 } finally {
                     event.target.value = '';
                 }
             };
             reader.onerror = function () {
-                if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
+                group.runtimeCurveStatus = UPScalculations.runtimeCurveImportFailureMessage(
                     new Error('อ่านไฟล์ไม่ได้ กรุณาเลือก CSV อีกครั้ง'), group.runtimeCurve && group.runtimeCurve.model,
                 );
+                if (status) status.textContent = group.runtimeCurveStatus;
                 event.target.value = '';
             };
             reader.readAsText(file, 'UTF-8');
