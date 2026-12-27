@@ -1567,7 +1567,7 @@
                 voltage: calculatedData.voltage,
                 efficiency: calculatedData.efficiency,
                 runtimeMinutes: Number.isFinite(calculatedData.runtime) ? calculatedData.runtime : null,
-                runtimeSource,
+                runtimeSource: useManufacturerCurve ? 'manufacturer' : 'formula',
                 forecastWatt: calculatedData.forecastWatt,
                 runtimeBatteryAh: Number.isFinite(runtimeBatteryAh) ? runtimeBatteryAh : null,
                 runtimeVoltage: Number.isFinite(runtimeVoltage) ? runtimeVoltage : null,
