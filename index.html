@@ -1086,19 +1086,25 @@
         }
 
         function nextGroupId() {
-            groupIdCounter += 1;
-            let id = `g${groupIdCounter}`;
-            while (groups.some(group => group.id === id)) {
+            for (let attempt = 0; attempt < 1000; attempt++) {
+                if (!Number.isSafeInteger(groupIdCounter) || groupIdCounter >= Number.MAX_SAFE_INTEGER) {
+                    groupIdCounter = 0;
+                }
                 groupIdCounter += 1;
-                id = `g${groupIdCounter}`;
+                const id = `g${groupIdCounter}`;
+                if (!groups.some(group => group.id === id)) return id;
             }
-            return id;
+            return `g${Date.now()}`;
         }
 
         function syncGroupIdCounter() {
             groups.forEach(group => {
                 const match = /^g(\d+)$/.exec(group.id);
-                if (match) groupIdCounter = Math.max(groupIdCounter, Number(match[1]));
+                if (!match) return;
+                const value = Number(match[1]);
+                if (Number.isSafeInteger(value) && value < Number.MAX_SAFE_INTEGER) {
+                    groupIdCounter = Math.max(groupIdCounter, value);
+                }
             });
         }
 

@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const calculations = require('../calculations.js');
 const specApi = require('../spec.js');
 
@@ -442,6 +443,20 @@ test('grouped manufacturer-curve import accepts groups inside the curve even whe
             { name: 'Camera', load: 150, unit: 'W', plugs: 1, groupId: 'g2' },
         ],
     }), { name: 'InvalidImportDataError' });
+});
+
+test('adding a group after an imported unsafe numeric id does not hang', () => {
+    const source = html.slice(
+        html.indexOf('function nextGroupId()'),
+        html.indexOf('function normalizedGroupName('),
+    );
+    const context = vm.createContext({
+        groups: [{ id: 'g9007199254740992', name: 'Imported' }],
+        groupIdCounter: 0,
+    });
+    const nextId = vm.runInContext(`${source}; syncGroupIdCounter(); nextGroupId();`, context, { timeout: 200 });
+    assert.equal(nextId, 'g1');
+    assert.equal(context.groups.some(group => group.id === nextId), false);
 });
 
 test('no-group buildUpsSearchSpec results stay the same as the current single-load spec', () => {
