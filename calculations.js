@@ -888,9 +888,15 @@
                     ? 'ค่าความจุ Ah เกินขอบเขตตัวเลขที่แอปรองรับ'
                     : 'ค่าตั้งค่าแบตเตอรี่ทำให้คำนวณ Ah ไม่ได้');
         }
-        if (runtimeSource === 'manufacturer' && breakdown.totalLoad > 0
-            && calculateRuntimeFromCurve(runtimeCurve.points, breakdown.totalLoad) === null) {
-            throw invalidImport('โหลดอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
+        if (runtimeSource === 'manufacturer' && breakdown.totalLoad > 0) {
+            if (groups.length) {
+                const grouped = calculateGroupedLoadBreakdown(devices, groups, rawForecastValue, forecastUnit);
+                const groupOutsideCurve = grouped.groups.some(group => group.totalLoad > 0
+                    && calculateRuntimeFromCurve(runtimeCurve.points, group.totalLoad) === null);
+                if (groupOutsideCurve) throw invalidImport('โหลดของกลุ่มอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
+            } else if (calculateRuntimeFromCurve(runtimeCurve.points, breakdown.totalLoad) === null) {
+                throw invalidImport('โหลดอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
+            }
         }
         if (runtimeSource === 'formula' && settings.runtimeBatteryAh !== null && breakdown.totalLoad > 0
             && calculateRuntimeMinutes(settings.runtimeBatteryAh, activeSettings.voltage, activeSettings.efficiency, breakdown.totalLoad) === null) {

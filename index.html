@@ -1865,6 +1865,13 @@
             copyStatus.textContent = '';
         }
 
+        function groupedRuntimeReady() {
+            if (!groups.length) return Number.isFinite(calculatedData.runtime);
+            const groupedSpecs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
+            const loaded = groupedSpecs.filter(item => item.spec.status === 'ready');
+            return loaded.length > 0 && loaded.every(item => Number.isFinite(item.spec.estimatedRuntimeMinutes));
+        }
+
         function currentGroupedUpsSearchInput() {
             const site = currentUpsSearchInput();
             const capacityInput = document.getElementById('runtimeBatteryAh').value;
@@ -2070,7 +2077,7 @@
             }
             if (currentStep === 3) {
                 calculateRuntime();
-                if (!Number.isFinite(calculatedData.runtime)) {
+                if (!groupedRuntimeReady()) {
                     focusRuntimeIssue();
                     return;
                 }
@@ -2131,7 +2138,7 @@
                 document.getElementById('runtimeEfficiency').value = calculatedData.efficiency;
                 document.getElementById('runtimePowerW').value = calculatedData.totalLoad;
                 calculateRuntime();
-                if (!Number.isFinite(calculatedData.runtime)) {
+                if (!groupedRuntimeReady()) {
                     currentStep = 3;
                     showStep(3);
                     focusRuntimeIssue();

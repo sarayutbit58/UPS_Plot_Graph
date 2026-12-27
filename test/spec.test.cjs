@@ -80,6 +80,7 @@ test('200 W load builds a ready search spec from existing VA, outlet, and runtim
     assert.equal(spec.voltage, 12);
     assert.equal(spec.efficiency, 85);
     assert.match(spec.copyText, /200 W/);
+    assert.doesNotMatch(spec.copyText, /กลุ่ม:/);
     assert.match(spec.copyText, /250 VA/);
     assert.match(spec.copyText, /400 VA/);
     assert.match(spec.copyText, /2 รู/);

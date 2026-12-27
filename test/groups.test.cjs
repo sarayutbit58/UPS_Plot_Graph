@@ -67,8 +67,12 @@ test('two groups with different loads produce specs from only that group\'s devi
     assert.equal(cameras.estimatedRuntimeMinutes, 60);
     assert.match(server.copyText, /100 W/);
     assert.match(cameras.copyText, /100 W/);
+    assert.match(server.copyText, /กลุ่ม: ห้องเซิร์ฟเวอร์/);
+    assert.match(cameras.copyText, /กลุ่ม: กล้องวงจรปิด/);
     assert.doesNotMatch(server.copyText, /200 W/);
     assert.doesNotMatch(cameras.copyText, /200 W/);
+    assert.doesNotMatch(server.copyText, /กล้องวงจรปิด/);
+    assert.doesNotMatch(cameras.copyText, /ห้องเซิร์ฟเวอร์/);
 });
 
 test('unequal group loads keep watts, VA, outlets, Ah, and runtime on that group only', () => {
@@ -344,6 +348,40 @@ test('import rejects unknown group ids, duplicate ids, empty names, and too many
     assert.throws(() => calculations.normalizeImportData({
         ...base,
         version: '1.9',
+    }), { name: 'InvalidImportDataError' });
+});
+
+test('grouped manufacturer-curve import accepts groups inside the curve even when the site total is outside', () => {
+    const points = [
+        { loadW: 100, runtimeMinutes: 60 },
+        { loadW: 200, runtimeMinutes: 30 },
+    ];
+    const payload = {
+        version: '1.8',
+        mode: 'enterprise',
+        runtimeSource: 'manufacturer',
+        runtimeCurve: {
+            model: 'GXE 1000', batteryConfig: 'internal', source: 'doc', conditions: '25C', points,
+        },
+        groups,
+        devices: [
+            { name: 'Server', load: 150, unit: 'W', plugs: 1, groupId: 'g1' },
+            { name: 'Camera', load: 150, unit: 'W', plugs: 1, groupId: 'g2' },
+        ],
+        calculatedData: {},
+        settings: { backupTime: 60, voltage: 12, efficiency: 85, runtimeBatteryAh: null },
+    };
+    assert.equal(calculations.calculateRuntimeFromCurve(points, 300), null);
+    const imported = calculations.normalizeImportData(payload);
+    assert.equal(imported.groups.length, 2);
+    assert.equal(imported.devices[0].groupId, 'g1');
+
+    assert.throws(() => calculations.normalizeImportData({
+        ...payload,
+        devices: [
+            { name: 'Server', load: 50, unit: 'W', plugs: 1, groupId: 'g1' },
+            { name: 'Camera', load: 150, unit: 'W', plugs: 1, groupId: 'g2' },
+        ],
     }), { name: 'InvalidImportDataError' });
 });
 

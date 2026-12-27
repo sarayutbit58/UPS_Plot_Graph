@@ -77,7 +77,9 @@
 
     function formatUpsSearchSpec(spec) {
         if (!spec || spec.status !== 'ready') return spec && spec.message ? spec.message : EMPTY_MESSAGE;
-        const lines = ['สเปก UPS สำหรับค้นหาในรายการสินค้าของคุณเอง', ''];
+        const lines = ['สเปก UPS สำหรับค้นหาในรายการสินค้าของคุณเอง'];
+        if (spec.groupName) lines.push('กลุ่ม: ' + spec.groupName);
+        lines.push('');
         for (const item of spec.rows) {
             lines.push('- ' + item.label + ': ' + displayValue(item.value, item.estimate));
         }
@@ -190,6 +192,7 @@
         const spec = {
             status: 'ready',
             message: '',
+            groupName: textValue(source.groupName),
             requiredWatts: totalLoadW,
             loadVa,
             screeningVa: Number.isFinite(screeningVa) ? screeningVa : null,
@@ -252,6 +255,7 @@
                 runtimeEfficiency: source.runtimeEfficiency,
                 runtimeCurveModel: source.runtimeCurveModel,
                 runtimeCurveBatteryConfig: source.runtimeCurveBatteryConfig,
+                groupName: group.name,
             });
             return { groupId: group.id, groupName: group.name, spec };
         });
