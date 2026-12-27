@@ -238,6 +238,8 @@
         .device-card { border-color: var(--line); background: #f8fafd; }
         .result-highlight { border: 1px solid #c8d6ff; border-left: 4px solid var(--brand); background: #f1f5ff; }
         .summary-card { border: 1px solid #d8e8e1; border-left: 4px solid var(--success); background: #f3faf7; }
+        #siteUpsOverview { display: contents; }
+        #siteUpsOverview.hidden { display: none; }
         .estimate-note {
             margin: 16px 0 0;
             padding: 12px 14px;
@@ -630,7 +632,7 @@
                     </div>
                 </div>
 
-                <button onclick="calculateRuntime()"
+                <button id="runtimeCalculateButton" onclick="calculateRuntime()"
                     class="w-full mt-6 py-4 btn-primary text-white rounded-xl font-bold text-lg">
                     คำนวณ Runtime และสร้างกราฟ
                 </button>
@@ -672,13 +674,12 @@
 
                 <div class="summary-card p-6 rounded-xl mb-6">
                     <h3 id="summaryOverviewHeading" class="text-xl font-bold text-green-700 mb-4">สรุปค่าประมาณสำหรับเลือก UPS</h3>
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div id="summaryOverviewGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div id="siteLoadTotalCard" class="enterprise-only bg-white p-4 rounded-lg shadow-sm">
                             <p class="text-gray-500 text-sm"><span class="site-scope-label hidden">ทั้งไซต์ · </span>โหลดรวม</p>
                             <p id="summaryTotalLoad" class="text-2xl font-bold text-gray-800">0 W</p>
                         </div>
-                    </div>
-                    <div id="siteUpsOverview" class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                        <div id="siteUpsOverview" class="contents">
                         <div class="bg-white p-4 rounded-lg shadow-sm">
                             <p class="text-gray-500 text-sm"><span class="site-scope-label hidden">ทั้งไซต์ · </span>VA คัดกรอง (PF 0.8 +30%)</p>
                             <p id="summaryUpsVA" class="text-2xl font-bold text-green-600">0 VA</p>
@@ -708,6 +709,7 @@
                         <div class="bg-white p-4 rounded-lg shadow-sm md:col-span-2">
                             <p class="text-gray-500 text-sm"><span class="site-scope-label hidden">ทั้งไซต์ · </span>จำนวนรูปลั๊กทั้งหมดที่ต้องใช้</p>
                             <p id="summaryTotalPlugs" class="text-2xl font-bold text-blue-600">0 รู</p>
+                        </div>
                         </div>
                     </div>
                 </div>
@@ -1287,6 +1289,15 @@
                 runtimeBatteryAh: extras.runtimeBatteryAh === undefined ? null : extras.runtimeBatteryAh,
                 runtimeSource: runtimeSourceValue,
                 runtimeCurve: extras.runtimeCurve ? extras.runtimeCurve : null,
+                runtimeCurveDraft: extras.runtimeCurve ? {
+                    model: extras.runtimeCurve.model || '',
+                    batteryConfig: extras.runtimeCurve.batteryConfig || '',
+                    source: extras.runtimeCurve.source || '',
+                    conditions: extras.runtimeCurve.conditions || '',
+                } : { model: '', batteryConfig: '', source: '', conditions: '' },
+                runtimeCurveStatus: extras.runtimeCurve
+                    ? `โหลดแล้ว ${extras.runtimeCurve.points.length} จุด (${extras.runtimeCurve.points[0].loadW}–${extras.runtimeCurve.points[extras.runtimeCurve.points.length - 1].loadW} W)`
+                    : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้',
             };
         }
 
@@ -1330,6 +1341,10 @@
             if (siteRuntimeFormulaFields) siteRuntimeFormulaFields.classList.toggle('hidden', grouped);
             if (groupRuntimeResults) groupRuntimeResults.classList.toggle('hidden', !grouped);
             if (siteUpsOverview) siteUpsOverview.classList.toggle('hidden', grouped);
+            const runtimeCalculateButton = document.getElementById('runtimeCalculateButton');
+            if (runtimeCalculateButton) {
+                runtimeCalculateButton.textContent = grouped ? 'คำนวณ Runtime' : 'คำนวณ Runtime และสร้างกราฟ';
+            }
             if (siteUpsRecommendations) siteUpsRecommendations.classList.toggle('hidden', grouped);
             if (siteLoadTotalCard) {
                 siteLoadTotalCard.classList.toggle('enterprise-only', !grouped);
@@ -2080,19 +2095,24 @@
             calculateRuntime();
         }
 
+        function readGroupRuntimeCurveDraft(groupId) {
+            return {
+                model: document.getElementById(`group-runtime-curve-model-${groupId}`)?.value || '',
+                batteryConfig: document.getElementById(`group-runtime-curve-battery-${groupId}`)?.value || '',
+                source: document.getElementById(`group-runtime-curve-source-${groupId}`)?.value || '',
+                conditions: document.getElementById(`group-runtime-curve-conditions-${groupId}`)?.value || '',
+            };
+        }
+
         function refreshGroupRuntimeCurveMetadata(groupId) {
             const group = groups.find(item => item.id === groupId);
-            if (!group || !group.runtimeCurve) return;
-            const metadata = {
-                model: document.getElementById(`group-runtime-curve-model-${groupId}`)?.value,
-                batteryConfig: document.getElementById(`group-runtime-curve-battery-${groupId}`)?.value,
-                source: document.getElementById(`group-runtime-curve-source-${groupId}`)?.value,
-                conditions: document.getElementById(`group-runtime-curve-conditions-${groupId}`)?.value,
-            };
+            if (!group) return;
+            const metadata = readGroupRuntimeCurveDraft(groupId);
+            group.runtimeCurveDraft = metadata;
+            if (!group.runtimeCurve) return;
             if (UPScalculations.runtimeCurveMetadataMatches(group.runtimeCurve, metadata)) return;
             group.runtimeCurve = null;
-            const status = document.getElementById(`group-runtime-curve-status-${groupId}`);
-            if (status) status.textContent = 'ข้อมูลรุ่นหรือแหล่งอ้างอิงเปลี่ยนแล้ว กรุณานำเข้า CSV ใหม่เพื่อผูกข้อมูลให้ตรงกัน';
+            group.runtimeCurveStatus = 'ข้อมูลรุ่นหรือแหล่งอ้างอิงเปลี่ยนแล้ว กรุณานำเข้า CSV ใหม่เพื่อผูกข้อมูลให้ตรงกัน';
             calculateRuntime();
         }
 
@@ -2101,12 +2121,8 @@
             const file = event.target.files && event.target.files[0];
             if (!group || !file) return;
             const status = document.getElementById(`group-runtime-curve-status-${groupId}`);
-            const selectedMetadata = {
-                model: document.getElementById(`group-runtime-curve-model-${groupId}`)?.value || '',
-                batteryConfig: document.getElementById(`group-runtime-curve-battery-${groupId}`)?.value || '',
-                source: document.getElementById(`group-runtime-curve-source-${groupId}`)?.value || '',
-                conditions: document.getElementById(`group-runtime-curve-conditions-${groupId}`)?.value || '',
-            };
+            const selectedMetadata = readGroupRuntimeCurveDraft(groupId);
+            group.runtimeCurveDraft = selectedMetadata;
             if (file.size > 256_000) {
                 if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
                     new Error('ไฟล์ CSV ต้องไม่เกิน 256 KB'), group.runtimeCurve && group.runtimeCurve.model,
@@ -2123,7 +2139,9 @@
                         points,
                     });
                     group.runtimeSource = 'manufacturer';
-                    if (status) status.textContent = `โหลดแล้ว ${points.length} จุด (${points[0].loadW}–${points[points.length - 1].loadW} W)`;
+                    group.runtimeCurveDraft = selectedMetadata;
+                    group.runtimeCurveStatus = `โหลดแล้ว ${points.length} จุด (${points[0].loadW}–${points[points.length - 1].loadW} W)`;
+                    if (status) status.textContent = group.runtimeCurveStatus;
                     calculateRuntime();
                 } catch (error) {
                     if (status) status.textContent = UPScalculations.runtimeCurveImportFailureMessage(
@@ -2148,6 +2166,8 @@
             if (!group) return;
             group.runtimeCurve = null;
             group.runtimeSource = 'formula';
+            group.runtimeCurveDraft = { model: '', batteryConfig: '', source: '', conditions: '' };
+            group.runtimeCurveStatus = 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้';
             renderGroupRuntimeResults();
             calculateRuntime();
         }
@@ -2208,14 +2228,18 @@
                     curveBox.className = 'mt-3 p-4 rounded-xl border border-indigo-200 bg-indigo-50';
                     const curveHelp = document.createElement('p');
                     curveHelp.className = 'field-help mb-3';
-                    curveHelp.textContent = 'นำเข้า CSV ของกลุ่มนี้เท่านั้น กราฟของกลุ่มอื่นจะไม่เปลี่ยน';
+                    curveHelp.textContent = 'นำเข้า CSV ของกลุ่มนี้เท่านั้น กราฟของกลุ่มอื่นจะไม่เปลี่ยน ไฟล์ต้องเป็น comma-separated มีหัวตาราง load_w,runtime_minutes และใช้จุดทศนิยม (.) ระบบแทรกเชิงเส้นระหว่างจุดเท่านั้น และไม่คาดคะเนนอกช่วงข้อมูล';
+                    const curveTrust = document.createElement('p');
+                    curveTrust.className = 'field-help mb-3';
+                    curveTrust.textContent = 'รุ่น ชุดแบตเตอรี่ เงื่อนไข และแหล่งอ้างอิงเป็นข้อมูลที่ผู้ใช้ระบุ แอปตรวจรูปแบบและความสอดคล้องของจุดข้อมูล แต่ไม่ได้ยืนยันว่าไฟล์มาจากผู้ผลิตจริง โปรดตรวจเอกสารต้นทางก่อนใช้ตัดสินใจ';
                     const grid = document.createElement('div');
                     grid.className = 'grid grid-cols-1 md:grid-cols-2 gap-4';
+                    const draft = group.runtimeCurveDraft;
                     const fields = [
-                        ['model', 'รุ่น UPS', group.runtimeCurve ? group.runtimeCurve.model : ''],
-                        ['battery', 'ชุดแบตเตอรี่', group.runtimeCurve ? group.runtimeCurve.batteryConfig : ''],
-                        ['source', 'แหล่งอ้างอิงที่ผู้ใช้ระบุ', group.runtimeCurve ? group.runtimeCurve.source : ''],
-                        ['conditions', 'เงื่อนไขทดสอบ (ถ้ามี)', group.runtimeCurve ? group.runtimeCurve.conditions : ''],
+                        ['model', 'รุ่น UPS', draft ? draft.model : (group.runtimeCurve ? group.runtimeCurve.model : '')],
+                        ['battery', 'ชุดแบตเตอรี่', draft ? draft.batteryConfig : (group.runtimeCurve ? group.runtimeCurve.batteryConfig : '')],
+                        ['source', 'แหล่งอ้างอิงที่ผู้ใช้ระบุ', draft ? draft.source : (group.runtimeCurve ? group.runtimeCurve.source : '')],
+                        ['conditions', 'เงื่อนไขทดสอบ (ถ้ามี)', draft ? draft.conditions : (group.runtimeCurve ? group.runtimeCurve.conditions : '')],
                     ];
                     fields.forEach(([key, labelText, value]) => {
                         const wrap = document.createElement('div');
@@ -2250,15 +2274,16 @@
                     status.id = `group-runtime-curve-status-${group.id}`;
                     status.className = 'field-help mt-3';
                     status.setAttribute('role', 'status');
-                    status.textContent = group.runtimeCurve
-                        ? `โหลดแล้ว ${group.runtimeCurve.points.length} จุด (${group.runtimeCurve.points[0].loadW}–${group.runtimeCurve.points[group.runtimeCurve.points.length - 1].loadW} W)`
-                        : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้';
+                    status.textContent = group.runtimeCurveStatus
+                        || (group.runtimeCurve
+                            ? `โหลดแล้ว ${group.runtimeCurve.points.length} จุด (${group.runtimeCurve.points[0].loadW}–${group.runtimeCurve.points[group.runtimeCurve.points.length - 1].loadW} W)`
+                            : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้');
                     const clearButton = document.createElement('button');
                     clearButton.type = 'button';
                     clearButton.className = 'mt-2 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-700';
                     clearButton.textContent = 'ล้างข้อมูลเส้นโค้งของกลุ่มนี้';
                     clearButton.addEventListener('click', () => clearGroupRuntimeCurve(group.id));
-                    curveBox.append(curveHelp, grid, status, clearButton);
+                    curveBox.append(curveHelp, curveTrust, grid, status, clearButton);
                     card.append(curveBox);
                 } else {
                     const ahLabel = document.createElement('label');

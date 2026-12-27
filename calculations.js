@@ -841,7 +841,9 @@
         } catch (error) {
             throw invalidImport('ข้อมูลกราฟ Runtime ไม่ถูกต้อง');
         }
-        if (runtimeSource === 'manufacturer' && !runtimeCurve) throw invalidImport('ต้องแนบกราฟ Runtime ของผู้ผลิต');
+        if (runtimeSource === 'manufacturer' && !runtimeCurve && !(Array.isArray(data.groups) && data.groups.length)) {
+            throw invalidImport('ต้องแนบกราฟ Runtime ของผู้ผลิต');
+        }
         let groups;
         try {
             groups = applySiteRuntimeCurveToGroups(normalizeDeviceGroups(data.groups), runtimeSource, runtimeCurve);
@@ -986,28 +988,20 @@
         const grouped = groups.length
             ? calculateGroupedLoadBreakdown(devices, groups, rawForecastValue, forecastUnit)
             : null;
-        if (runtimeSource === 'manufacturer' && breakdown.totalLoad > 0) {
-            if (groups.length) {
-                const groupOutsideCurve = grouped.groups.some(group => {
-                    if (!(group.totalLoad > 0)) return false;
-                    const owner = groups.find(item => item.id === group.id);
-                    const curve = owner && owner.runtimeCurve ? owner.runtimeCurve : runtimeCurve;
-                    return !curve || calculateRuntimeFromCurve(curve.points, group.totalLoad) === null;
-                });
-                if (groupOutsideCurve) throw invalidImport('โหลดของกลุ่มอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
-            } else if (calculateRuntimeFromCurve(runtimeCurve.points, breakdown.totalLoad) === null) {
-                throw invalidImport('โหลดอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
-            }
+        if (runtimeSource === 'manufacturer' && breakdown.totalLoad > 0 && !groups.length
+            && calculateRuntimeFromCurve(runtimeCurve.points, breakdown.totalLoad) === null) {
+            throw invalidImport('โหลดอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
         }
         if (groups.length) {
             for (const group of groups) {
                 const groupBreakdown = grouped.groups.find(item => item.id === group.id);
                 const groupLoad = groupBreakdown ? groupBreakdown.totalLoad : 0;
-                const groupSource = group.runtimeSource === 'manufacturer' ? 'manufacturer'
+                const groupSource = mode === 'basic' ? 'formula'
+                    : group.runtimeSource === 'manufacturer' ? 'manufacturer'
                     : group.runtimeSource === 'formula' ? 'formula'
                         : runtimeSource;
                 if (groupSource === 'manufacturer') {
-                    const curve = group.runtimeCurve || runtimeCurve;
+                    const curve = group.runtimeCurve || (group.runtimeSource ? null : runtimeCurve);
                     if (!curve) throw invalidImport('ต้องแนบกราฟ Runtime ของผู้ผลิต');
                     if (groupLoad > 0 && calculateRuntimeFromCurve(curve.points, groupLoad) === null) {
                         throw invalidImport('โหลดของกลุ่มอยู่นอกช่วงกราฟ Runtime ของผู้ผลิต');
@@ -1033,7 +1027,11 @@
             || devices.some(device => device.unit === 'VA' || device.plugs !== 1)
             || (calculatedData.forecastValue ?? 0) > 0;
         const exportMode = mode ?? (hasEnterpriseMarkers ? 'enterprise' : 'basic');
-        const exportRuntimeSource = exportMode === 'basic' ? 'formula' : runtimeSource;
+        const exportGroups = serializeExportGroups(groups).map(group => exportMode === 'basic'
+            ? { ...group, runtimeSource: 'formula', runtimeCurve: null }
+            : group);
+        const hasGroups = exportGroups.length > 0;
+        const exportRuntimeSource = exportMode === 'basic' || hasGroups ? 'formula' : runtimeSource;
         const exportSettings = runtimeBatteryWasAutoFilled
             ? { ...settings, runtimeBatteryAh: null }
             : settings;
@@ -1051,7 +1049,9 @@
         const activeBackupTime = canonicalNumericOrRaw(rawBackupTime);
         const activeVoltage = canonicalNumericOrRaw(rawVoltage);
         const activeEfficiency = canonicalNumericOrRaw(rawEfficiency);
-        const normalizedRuntimeCurve = normalizeRuntimeCurveData(runtimeCurve);
+        const normalizedRuntimeCurve = hasGroups || exportMode === 'basic'
+            ? null
+            : normalizeRuntimeCurveData(runtimeCurve);
         const batteryAh = breakdown.valid && breakdown.totalLoad > 0
             ? calculateBatteryAh(breakdown.totalLoad, rawBackupTime, rawVoltage, rawEfficiency)
             : null;
@@ -1081,8 +1081,6 @@
                 serializedSettings[key] = canonicalNumericOrRaw(serializedSettings[key]);
             }
         }
-        const exportGroups = serializeExportGroups(groups);
-        const hasGroups = exportGroups.length > 0;
         const exported = {
             version: hasGroups ? '1.8' : devices.some(device => device.plugGroups !== undefined) ? '1.7' : '1.6',
             appName: 'UPS Picker', exportDate: exportDate.toISOString(),
