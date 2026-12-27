@@ -15,6 +15,7 @@ function exportFixture(showSaveFilePicker, devices = [{ name: 'Router ทดส�
         UPScalculations: calculations,
         currentMode: 'basic',
         devices,
+        groups: [],
         calculatedData: { forecastValue: 0, forecastUnit: '%' },
         enterpriseBatterySettings: { voltage: 12, efficiency: 85 },
         runtimeBatteryWasAutoFilled: false, runtimeSource: 'formula', runtimeCurve: null,

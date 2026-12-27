@@ -208,5 +208,54 @@
         return spec;
     }
 
-    return { buildUpsSearchSpec };
+    function buildGroupedUpsSearchSpecs(input) {
+        const source = input && typeof input === 'object' ? input : {};
+        const groups = Array.isArray(source.groups) ? source.groups : [];
+        if (!groups.length) {
+            return [{ groupId: null, groupName: '', spec: buildUpsSearchSpec(source) }];
+        }
+        const grouped = UPScalculations.calculateGroupedLoadBreakdown(
+            source.devices,
+            groups,
+            source.forecastValue,
+            source.forecastUnit,
+        );
+        return groups.map(group => {
+            const breakdown = grouped.groups.find(item => item.id === group.id) || {
+                valid: false, totalLoad: 0, totalPlugs: 0, forecastWatt: 0, deviceLoad: 0,
+            };
+            const sizing = UPScalculations.calculateGroupUpsSizing(breakdown, {
+                loadValid: source.loadValid !== false && grouped.site.valid,
+                backupTime: source.backupTimeMin,
+                voltage: source.voltage,
+                efficiency: source.efficiency,
+                runtimeVoltage: source.runtimeVoltage,
+                runtimeEfficiency: source.runtimeEfficiency,
+                runtimeSource: source.runtimeSource,
+                runtimeCurvePoints: source.runtimeCurvePoints,
+                runtimeBatteryAh: source.runtimeBatteryAh,
+                runtimeBatteryWasAutoFilled: source.runtimeBatteryWasAutoFilled,
+            });
+            const spec = buildUpsSearchSpec({
+                loadValid: sizing.loadValid,
+                totalLoadW: sizing.totalLoad,
+                totalPlugs: sizing.totalPlugs,
+                backupTimeMin: source.backupTimeMin,
+                batteryAh: sizing.batteryAh,
+                voltage: source.voltage,
+                efficiency: source.efficiency,
+                runtimeMinutes: sizing.runtimeMinutes,
+                runtimeSource: source.runtimeSource,
+                forecastWatt: sizing.forecastWatt,
+                runtimeBatteryAh: sizing.runtimeBatteryAh,
+                runtimeVoltage: source.runtimeVoltage,
+                runtimeEfficiency: source.runtimeEfficiency,
+                runtimeCurveModel: source.runtimeCurveModel,
+                runtimeCurveBatteryConfig: source.runtimeCurveBatteryConfig,
+            });
+            return { groupId: group.id, groupName: group.name, spec };
+        });
+    }
+
+    return { buildUpsSearchSpec, buildGroupedUpsSearchSpecs };
 }));
