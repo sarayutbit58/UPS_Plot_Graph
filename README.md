@@ -1,8 +1,10 @@
 # UPS Picker — เครื่องคำนวณเลือก UPS
 
-2026-12-22 · Proposed changes for incomplete UPS specifications — [requirements](docs/superpowers/specs/2026-12-22-ups-evidence-aware-search.md) and [implementation plan](docs/superpowers/plans/2026-12-22-ups-evidence-aware-search.md). Planning only.
+A Thai-language static calculator for sizing a UPS (Uninterruptible Power Supply). You enter device loads, backup time, and battery assumptions. The page prints a search specification you can copy into your own product list.
 
-A Thai-language tool for sizing and selecting UPS (Uninterruptible Power Supply) units. It combines a static web calculator frontend with a Python database and decision-engine layer that handles product-catalog ETL, deduplication, validation, and recommendation/allocation/optimization solvers.
+The page runs entirely in the browser. It does not look up catalog products, and it does not call a backend API.
+
+The Python `database/` layer, `render.yaml`, and backend tests remain in this repository. This README does not describe a change to any live Render service.
 
 ## Project Structure
 
@@ -10,18 +12,16 @@ A Thai-language tool for sizing and selecting UPS (Uninterruptible Power Supply)
 .
 ├── index.html               # Single-page web app (Thai UI, Chart.js, Prompt font)
 ├── calculations.js          # Browser/Node UMD module: load sizing, power factor, battery Ah/runtime math
-├── catalog.js               # UMD module: builds catalog search requests from filters + load (watts, VA, outlets)
-├── optimization.js          # UMD module: client for the hosted same-origin optimization API
-├── optimization.test.js     # Node test runner tests for the optimization client
+├── spec.js                  # Browser/Node UMD module: builds the Thai UPS search specification
 ├── audit_report.md          # Triple-depth audit report (static analysis, security, functional/logic)
 ├── styles/                  # Tailwind input and built CSS
-├── test/                    # Node:test suites (calculations, catalog, export)
+├── test/                    # Node:test suites (calculations, export, plug UI, search spec)
 ├── tailwind.config.cjs      # Tailwind configuration
-├── render.yaml              # Render service definition (cloud_api.py + Turso env vars)
-└── database/                # Database & decision-engine layer (see database/README.md)
+├── render.yaml              # Render service definition kept with the Python backend
+└── database/                # Database and decision-engine layer (see database/README.md)
     ├── schema.sql           # Canonical schema (mirrors migrations/001_initial.up.sql)
     ├── extract.py / normalize.py / import_catalog.py   # ETL pipeline
-    ├── merge_duplicates.py / prune_unpriced.py         # Identity reconciliation & pruning
+    ├── merge_duplicates.py / prune_unpriced.py         # Identity reconciliation and pruning
     ├── build_database.py    # Combined runner
     ├── recommendation_engine.py / allocation_engine.py / optimization_engine.py  # Solvers
     ├── recommendation_api.py / cloud_api.py            # Local loopback API / hosted cloud API
@@ -35,31 +35,32 @@ A Thai-language tool for sizing and selecting UPS (Uninterruptible Power Supply)
 
 ## Frontend (JavaScript)
 
-- `index.html` is a self-contained page; core logic lives in three UMD modules (`calculations.js`, `catalog.js`, `optimization.js`) that work both in the browser and under Node for testing.
-- `calculations.js` performs device-load aggregation (up to 500 devices), power-factor handling (default 0.8), and exact battery Amp-hour / runtime math with micro-Ah resolution, plus safe JSON import parsing with size limits.
-- `catalog.js` validates filter/load inputs and builds paginated catalog search requests.
-- `optimization.js` calls the hosted same-origin `/api/optimizations` endpoint (no localhost restriction).
+- `index.html` is a static page. Core logic lives in two UMD modules, `calculations.js` and `spec.js`. Both work in the browser and under Node for testing.
+- `calculations.js` aggregates device load (up to 500 devices), applies the default power factor 0.8, and computes battery Amp-hour and runtime math. It also parses JSON import files with size limits.
+- `spec.js` turns the current load, outlet count, backup time, and estimated battery values into a Thai search checklist. The checklist includes required watts, load VA, screening VA, outlets, and runtime. It does not name products or prices.
 
-### Build & Test (Node)
+Open `index.html` from a static file server, or open the file directly if your browser allows local scripts.
 
-Requires Node.js (uses the built-in `node:test` runner).
+### Build and Test (Node)
+
+Requires Node.js. Tests use the built-in `node:test` runner.
 
 ```bash
 npm install --yes            # installs tailwindcss (dev dependency)
 npm run build:css            # tailwindcss -i ./styles/tailwind.input.css -o ./styles/tailwind.css --minify
-npm test                     # node --test (runs optimization.test.js and test/*.cjs)
+npm test                     # node --test
 ```
 
-To view the app locally, serve the repo root with any static file server (e.g. `python3 -m http.server`) so relative asset paths and the same-origin API resolve correctly.
+To view the app locally, serve the repo root with any static file server, for example `python3 -m http.server`.
 
-## Database & Decision Engines (Python)
+## Database and Decision Engines (Python)
 
 Full details live in [`database/README.md`](database/README.md). Summary:
 
-- Raw manufacturer/distributor source material stays local; outputs go to `database/local/` (gitignored — may contain confidential partner pricing).
-- Pipeline: extract → normalize → import → deduplicate → prune unpriced → validate, all transactional.
-- Engines: UPS recommendation, outlet allocation, and optimization, exposed via a loopback-only local API (`recommendation_api.py`) or the hosted cloud API (`cloud_api.py`).
-- Requires Python 3.11+ with SQLite support; document readers need `openpyxl`, `pypdf`, `xlrd`, `pyxlsb`, `olefile` (optional Pillow).
+- Raw manufacturer and distributor source material stays local. Outputs go to `database/local/` (gitignored; may contain confidential partner pricing).
+- Pipeline: extract, normalize, import, deduplicate, prune unpriced, then validate. Each step is transactional.
+- Engines: UPS recommendation, outlet allocation, and optimization. They are exposed through a loopback-only local API (`recommendation_api.py`) or the hosted cloud API (`cloud_api.py`).
+- Requires Python 3.11+ with SQLite support. Document readers need `openpyxl`, `pypdf`, `xlrd`, `pyxlsb`, and `olefile`. Pillow is optional.
 
 ```bash
 # Build the local database from a pricelist folder
@@ -73,40 +74,27 @@ python -X utf8 -m unittest discover -s database/tests -v
 python -X utf8 database/test_extract.py
 ```
 
-## Deployment (Render + Turso)
+## Deployment files (Render + Turso)
 
-`render.yaml` defines a free-tier web service (`ups-team-selector`) that:
+`render.yaml` still defines a web service (`ups-team-selector`) for the Python backend:
 
 - Build step syntax-checks every `database/*.py` file.
 - Starts with `python database/cloud_api.py serve`.
 - Health check at `/health`.
-- Reads secrets from environment variables (do not commit values):
+- Reads secrets from environment variables. Do not commit values:
   - `TURSO_DATABASE_URL` — Turso database URL for the published catalog
   - `TURSO_AUTH_TOKEN` — Turso auth token
   - `UPS_USERS_JSON` — hashed user credentials for the API (PBKDF2, 600k iterations)
 
-API routes served by `cloud_api.py`: `/api/recommendations`, `/api/allocations`, `/api/optimizations`, `/api/catalog/search`, plus `/health` and static assets. Requests are host-guarded, authenticated, and throttled; credentials never appear in service logs.
+The static UPS Picker page does not use those API routes. Backend routes in `cloud_api.py` remain `/api/recommendations`, `/api/allocations`, `/api/optimizations`, `/api/catalog/search`, `/health`, and static assets.
 
 ## Security Notes
 
-- The local API binds to loopback and rejects non-loopback `Host`/`Origin` headers.
+- The local API binds to loopback and rejects non-loopback `Host` and `Origin` headers.
 - Hosted API requires authentication and rate-limits failed attempts.
 - `database/local/` is gitignored to keep partner pricing out of version control.
-- See `audit_report.md` for the full static/security/logic audit findings.
+- See `audit_report.md` for the full static, security, and logic audit findings.
 
 ## License
 
 Private project (`"private": true` in `package.json`). No license file is present in the repository.
-
-### Evidence-aware exploration (feature branch, 2026-12-22)
-
-Explore requires documented W and VA by default. Missing backup sockets or runtime can appear for review. Strict and Nearby remain available. Preliminary capacity estimates never enter verified allocation or price scoring. The catalog reports rows before display grouping.
-
-Local verification: Python 393 tests, Node 123 tests. Read-only snapshot at 200 W, 250 VA, two outlets, 60 minutes: Strict 6 rows, Explore 120 including 114 potential. No remote data refresh. Live deployment and visual acceptance pending.
-
-[PR #14 acceptance and Render release plan](docs/superpowers/plans/2026-12-22-ups-pr14-release.md) — planning only.
-
-### PR 14 release checks — 2026-12-22
-
-395 Python and 123 Node tests passed locally. Edge headless against a synthetic SQLite database (390×844 and 1366×768) covered Explore, required runtime, failed rows, capacity preview, manual 48-minute estimate, mocked HTTP 429/503 and retry controls. Counts refer to catalog records before grouping. Capacity preview does not prove indivisible fleet placement. No Turso writes. Production acceptance must be checked separately.
-Follow-up: 124 Node tests passed after rejecting malformed optimizer responses. Synthetic Edge auto and fixed flows ran at both widths with no page exceptions. Fixed allocation returned zero unassigned devices.

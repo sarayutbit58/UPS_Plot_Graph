@@ -364,7 +364,7 @@
                 </button>
                 <button id="step4-indicator" class="step-nav-button" type="button" aria-label="ขั้นตอนที่ 4 สรุปผล" onclick="goToStep(4)">
                     <span id="step4-number" class="nav-step">04</span>
-                    <span class="nav-copy"><strong>สรุป</strong><small>ข้อเสนอแนะการเลือก UPS</small></span>
+                    <span class="nav-copy"><strong>สรุป</strong><small>สเปกสำหรับค้นหา UPS</small></span>
                 </button>
             </nav>
             <div class="sidebar-note">ทำตามลำดับจากโหลดไปยังผลลัพธ์ หรือเลือกขั้นตอนที่ต้องการจากเมนูนี้</div>
@@ -646,7 +646,7 @@
             <!-- Step 4: Summary -->
             <div id="step4" class="step-content hidden" role="region" aria-labelledby="step4-heading">
                 <h2 id="step4-heading" tabindex="-1" class="text-2xl font-bold text-primary-700 mb-2">สรุปผล</h2>
-                <p class="text-gray-500 mb-6">ทบทวนโหลด ความจุแบตเตอรี่ และข้อเสนอแนะก่อนเลือก UPS</p>
+                <p class="text-gray-500 mb-6">ใช้สเปกด้านล่างค้นหารุ่น UPS ในรายการสินค้าของคุณเอง โดยไม่ต้องเชื่อมต่อฐานข้อมูล</p>
 
                 <div class="summary-card p-6 rounded-xl mb-6">
                     <h3 class="text-xl font-bold text-green-700 mb-4">สรุปค่าประมาณสำหรับเลือก UPS</h3>
@@ -680,8 +680,7 @@
                             <p class="text-gray-500 text-sm">สมมติฐานประสิทธิภาพ UPS</p>
                             <p id="summaryEfficiency" class="text-2xl font-bold text-gray-800">85%</p>
                         </div>
-                        <!-- Total Plugs -->
-                        <div class="enterprise-only bg-white p-4 rounded-lg shadow-sm md:col-span-2">
+                        <div class="bg-white p-4 rounded-lg shadow-sm md:col-span-2">
                             <p class="text-gray-500 text-sm">จำนวนรูปลั๊กทั้งหมดที่ต้องใช้</p>
                             <p id="summaryTotalPlugs" class="text-2xl font-bold text-blue-600">0 รู</p>
                         </div>
@@ -697,6 +696,19 @@
                         <li>• ตรวจสอบจำนวน Outlet ให้เพียงพอกับอุปกรณ์</li>
                     </ul>
                 </div>
+
+                <section id="upsSpecPanel" class="bg-slate-50 border border-slate-200 p-4 rounded-xl mb-6" aria-labelledby="upsSpecHeading">
+                    <h3 id="upsSpecHeading" class="text-lg font-bold text-slate-800">สเปก UPS สำหรับค้นหาเอง</h3>
+                    <p class="field-help mt-2">คัดลอกรายการนี้ไปค้นในรายการสินค้าของคุณ หน้านี้ไม่ค้นหารุ่นสินค้าและไม่แสดงราคา</p>
+                    <p id="upsSpecMessage" class="field-help mt-3" role="status" aria-live="polite"></p>
+                    <dl id="upsSpecRows" class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-4"></dl>
+                    <label for="upsSpecCopyText" class="field-label mt-4">ข้อความสำหรับคัดลอก</label>
+                    <textarea id="upsSpecCopyText" readonly rows="12" class="w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"></textarea>
+                    <div class="flex flex-wrap items-center gap-3 mt-3">
+                        <button id="upsSpecCopyButton" type="button" onclick="copyUpsSearchSpec()" class="min-h-[44px] px-5 py-2 btn-primary text-white rounded-lg">คัดลอกสเปก</button>
+                        <p id="upsSpecCopyStatus" class="field-help" role="status" aria-live="polite"></p>
+                    </div>
+                </section>
 
                 <div class="enterprise-only bg-gray-50 border border-gray-200 p-4 rounded-xl mb-6">
                     <h4 class="font-bold text-gray-700 mb-3">📝 รายการอุปกรณ์ทั้งหมด:</h4>
@@ -743,6 +755,7 @@
     <footer class="app-footer">UPS Picker · ผลลัพธ์เป็นค่าประมาณเพื่อช่วยวางแผนเบื้องต้น</footer>
 
     <script src="./calculations.js"></script>
+    <script src="./spec.js"></script>
     <script>
         // State
         let currentStep = 1;
@@ -1272,6 +1285,7 @@
             } else {
                 forecastPreview.classList.add('hidden');
             }
+            if (currentStep === 4) updateSummary();
         }
 
         // Forecast Unit Toggle
@@ -1332,6 +1346,7 @@
                 batteryResultText.classList.add('text-base');
                 document.getElementById('batteryResult').classList.remove('hidden');
                 updateDashboardMetrics();
+                if (currentStep === 4) updateSummary();
                 return;
             }
             calculatedData.batteryAh = batteryAh;
@@ -1344,6 +1359,7 @@
             document.getElementById('batteryAhResult').textContent = `${calculatedData.batteryAh} Ah`;
             document.getElementById('batteryResult').classList.remove('hidden');
             updateDashboardMetrics();
+            if (currentStep === 4) updateSummary();
         }
 
         // Runtime Calculator
@@ -1376,6 +1392,7 @@
                     runtimeChart = null;
                 }
                 updateDashboardMetrics();
+                if (currentStep === 4) updateSummary();
                 return;
             }
 
@@ -1388,6 +1405,7 @@
                 : 'ค่าประมาณจากสูตร Ah เชิงเส้น';
             document.getElementById('runtimeResult').classList.remove('hidden');
             updateDashboardMetrics();
+            if (currentStep === 4) updateSummary();
 
             // Generate chart
             generateChart(batteryAh, voltage, efficiency, useManufacturerCurve);
@@ -1522,6 +1540,59 @@
             return UPScalculations.escapeHtml(value);
         }
 
+        function currentUpsSearchInput() {
+            const backupTimeMin = Number(document.getElementById('backupTimeMin').value);
+            return {
+                loadValid: loadInputValid,
+                totalLoadW: calculatedData.totalLoad,
+                totalPlugs: calculatedData.totalPlugs,
+                backupTimeMin: Number.isFinite(backupTimeMin) ? backupTimeMin : 0,
+                batteryAh: Number.isFinite(calculatedData.batteryAh) ? calculatedData.batteryAh : null,
+                voltage: calculatedData.voltage,
+                efficiency: calculatedData.efficiency,
+                runtimeMinutes: Number.isFinite(calculatedData.runtime) ? calculatedData.runtime : null,
+                runtimeSource,
+                forecastWatt: calculatedData.forecastWatt,
+            };
+        }
+
+        function renderUpsSearchSpec() {
+            const spec = UPSSpec.buildUpsSearchSpec(currentUpsSearchInput());
+            const message = document.getElementById('upsSpecMessage');
+            const rows = document.getElementById('upsSpecRows');
+            const copyText = document.getElementById('upsSpecCopyText');
+            const copyStatus = document.getElementById('upsSpecCopyStatus');
+            message.textContent = spec.status === 'ready' ? '' : spec.message;
+            rows.replaceChildren();
+            for (const item of spec.rows) {
+                const wrap = document.createElement('div');
+                wrap.className = 'bg-white p-3 rounded-lg shadow-sm';
+                const label = document.createElement('dt');
+                label.className = 'text-gray-500 text-sm';
+                label.textContent = item.estimate ? item.label + ' (ค่าประมาณ)' : item.label;
+                const value = document.createElement('dd');
+                value.className = 'text-lg font-bold text-gray-800';
+                value.textContent = item.value;
+                wrap.append(label, value);
+                rows.append(wrap);
+            }
+            copyText.value = spec.copyText;
+            copyStatus.textContent = '';
+        }
+
+        async function copyUpsSearchSpec() {
+            const field = document.getElementById('upsSpecCopyText');
+            const status = document.getElementById('upsSpecCopyStatus');
+            try {
+                await navigator.clipboard.writeText(field.value);
+                status.textContent = 'คัดลอกสเปกแล้ว';
+            } catch (_) {
+                field.focus();
+                field.select();
+                status.textContent = 'คัดลอกอัตโนมัติไม่ได้ กรุณาคัดลอกข้อความที่เลือกไว้';
+            }
+        }
+
         // Summary
         function updateSummary() {
             // Total Load (with breakdown)
@@ -1597,13 +1668,10 @@
                     recommendations.push(`รวม Forecast ${calculatedData.forecastWatt} W สำหรับการขยายในอนาคตแล้ว`);
                     recommendations.push('Forecast เพิ่มเฉพาะกำลังไฟ; จำนวนรูปลั๊กนับจากอุปกรณ์ที่ระบุเท่านั้น');
                 }
-
-                // Preserve the existing outlet-count screening logic in Enterprise.
-                recommendations.push(`ต้องใช้รูปลั๊กทั้งหมด ${totalPlugs} รู`);
             }
 
-            if (currentMode === 'enterprise' && totalPlugs > 0) {
-                // Common UPS outlet counts: 4, 6, 8, 10, 12
+            recommendations.push(`ต้องใช้รูปลั๊กทั้งหมด ${totalPlugs} รู`);
+            if (totalPlugs > 0) {
                 const { requiredUpsCount, outletsPerUps } = UPScalculations.planOutlets(totalPlugs);
                 if (outletsPerUps === 0) {
                     recommendations.push(`ต้องใช้ UPS ประมาณ ${requiredUpsCount} เครื่อง เนื่องจากจำนวนรูปลั๊ก (${totalPlugs} รู) เกินกว่าที่ UPS เดียวจะรองรับได้`);
@@ -1611,8 +1679,10 @@
                     recommendations.push(`UPS 1 เครื่องที่มี ${outletsPerUps} รูปลั๊กเพียงพอตามการคัดกรองจำนวนช่อง`);
                 }
             }
+            recommendations.push('คัดลอกสเปกด้านล่างไปค้นหารุ่นในรายการสินค้าของคุณเอง');
 
             document.getElementById('recommendations').innerHTML = recommendations.map(r => `<li>${r}</li>`).join('');
+            renderUpsSearchSpec();
             updateDashboardMetrics();
         }
 
