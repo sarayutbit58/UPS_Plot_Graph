@@ -1227,6 +1227,7 @@
             syncDeviceGroupControls();
             if (firstGroup) assignAllDevicesToGroup(group.id);
             updateSiteScopeLabels();
+            updateRuntimeSourceControls();
             updateTotalLoad();
             document.getElementById(`device-group-name-${group.id}`)?.focus();
         }
