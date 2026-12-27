@@ -2,8 +2,45 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const calculations = require('../calculations.js');
 const specApi = require('../spec.js');
+
+const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+const currentUpsSearchInputSource = html.slice(
+    html.indexOf('function currentUpsSearchInput()'),
+    html.indexOf('function renderUpsSearchSpec()'),
+);
+
+function pageSearchInput({ mode, source, runtimeAh, curve }) {
+    const values = {
+        backupTimeMin: '60',
+        runtimeBatteryAh: String(runtimeAh),
+        runtimeVoltage: '12',
+        runtimeEfficiency: '85',
+        runtimeCurveModel: curve ? curve.model : '',
+        runtimeCurveBatteryConfig: curve ? curve.batteryConfig : '',
+    };
+    const context = vm.createContext({
+        currentMode: mode,
+        runtimeSource: source,
+        runtimeCurve: curve,
+        loadInputValid: true,
+        calculatedData: {
+            totalLoad: 200,
+            totalPlugs: 1,
+            batteryAh: 19.607844,
+            voltage: 12,
+            efficiency: 85,
+            runtime: runtimeAh === 7 ? 21.42 : 60,
+            forecastWatt: 0,
+        },
+        document: {
+            getElementById(id) { return { value: values[id] }; },
+        },
+    });
+    return vm.runInContext(`${currentUpsSearchInputSource}; currentUpsSearchInput()`, context);
+}
 
 function readyInput(overrides = {}) {
     return {
@@ -199,6 +236,58 @@ test('manufacturer curve runtime names the curve battery and keeps the required 
     assert.match(voltageLine, /ความจุที่ต้องการ/);
     assert.match(efficiencyLine, /ความจุที่ต้องการ/);
     assert.doesNotMatch(runtimeLine, /12 V/);
+});
+
+test('basic mode after a manufacturer curve describes the formula runtime that was computed', () => {
+    const input = pageSearchInput({
+        mode: 'basic',
+        source: 'manufacturer',
+        runtimeAh: 19.607844,
+        curve: { model: 'GXE 1000', batteryConfig: 'ชุดภายใน 24 V' },
+    });
+    const spec = specApi.buildUpsSearchSpec(input);
+
+    assert.equal(input.runtimeSource, 'formula');
+    assert.equal(spec.estimatedRuntimeMinutes, 60);
+    assert.match(spec.copyText, /60 นาที/);
+    assert.doesNotMatch(spec.copyText, /จากกราฟ/);
+    assert.doesNotMatch(spec.copyText, /GXE 1000/);
+    assert.match(spec.copyText, /แรงดันแบตเตอรี่: 12 V/);
+    assert.doesNotMatch(spec.copyText, /แรงดันที่ใช้คำนวณความจุที่ต้องการ/);
+});
+
+test('basic mode after a manufacturer curve still names a manual 7 Ah formula battery', () => {
+    const input = pageSearchInput({
+        mode: 'basic',
+        source: 'manufacturer',
+        runtimeAh: 7,
+        curve: { model: 'GXE 1000', batteryConfig: 'ชุดภายใน 24 V' },
+    });
+    const spec = specApi.buildUpsSearchSpec(input);
+    const runtimeLine = spec.copyText.split('\n').find(line => line.includes('21.42'));
+
+    assert.equal(input.runtimeSource, 'formula');
+    assert.ok(runtimeLine);
+    assert.match(runtimeLine, /7 Ah/);
+    assert.doesNotMatch(runtimeLine, /จากกราฟ/);
+    assert.match(spec.copyText, /19\.607844 Ah/);
+});
+
+test('enterprise manufacturer curve still names the imported curve after the source is selected', () => {
+    const input = pageSearchInput({
+        mode: 'enterprise',
+        source: 'manufacturer',
+        runtimeAh: 19.607844,
+        curve: { model: 'GXE 1000', batteryConfig: 'ชุดภายใน 24 V' },
+    });
+    input.runtimeMinutes = 30;
+    const spec = specApi.buildUpsSearchSpec(input);
+    const runtimeLine = spec.copyText.split('\n').find(line => line.includes('30'));
+
+    assert.equal(input.runtimeSource, 'manufacturer');
+    assert.ok(runtimeLine);
+    assert.match(runtimeLine, /GXE 1000/);
+    assert.match(runtimeLine, /ชุดภายใน 24 V/);
 });
 
 test('copy text labels battery and runtime as estimates, and keeps voltage as a setting', () => {
