@@ -107,6 +107,93 @@ test('static calculator files make no backend requests and do not load catalog c
     }
 });
 
+test('manual 7 Ah runtime names that battery and still shows the capacity required for 60 minutes', () => {
+    const requiredAh = calculations.calculateBatteryAh(200, 60, 12, 85);
+    const runtimeMinutes = calculations.calculateRuntimeMinutes(7, 12, 85, 200);
+    const spec = specApi.buildUpsSearchSpec(readyInput({
+        totalPlugs: 1,
+        batteryAh: requiredAh,
+        runtimeMinutes,
+        runtimeBatteryAh: 7,
+        runtimeVoltage: 12,
+        runtimeEfficiency: 85,
+    }));
+
+    assert.equal(requiredAh, 19.607844);
+    assert.equal(runtimeMinutes, 21.42);
+    assert.equal(spec.batteryAh, 19.607844);
+    assert.equal(spec.estimatedRuntimeMinutes, 21.42);
+    assert.match(spec.copyText, /19\.607844 Ah/);
+    assert.match(spec.copyText, /7 Ah/);
+    assert.match(spec.copyText, /21\.42 นาที/);
+    const runtimeLine = spec.copyText.split('\n').find(line => line.includes('21.42'));
+    assert.ok(runtimeLine);
+    assert.match(runtimeLine, /7 Ah/);
+    assert.doesNotMatch(runtimeLine, /19\.607844/);
+    const requiredLine = spec.copyText.split('\n').find(line => line.includes('19.607844'));
+    assert.ok(requiredLine);
+    assert.match(requiredLine, /ต้องการ|60 นาที/);
+    assert.equal(spec.rows.some(item => /7 Ah/.test(item.value) || /7 Ah/.test(item.label)), true);
+});
+
+test('default runtime inputs keep one battery capacity row and do not add a second Ah line', () => {
+    const requiredAh = calculations.calculateBatteryAh(200, 60, 12, 85);
+    const spec = specApi.buildUpsSearchSpec(readyInput({
+        batteryAh: requiredAh,
+        runtimeMinutes: 60,
+        runtimeBatteryAh: requiredAh,
+        runtimeVoltage: 12,
+        runtimeEfficiency: 85,
+    }));
+
+    const ahLines = spec.copyText.split('\n').filter(line => /Ah/.test(line));
+    assert.equal(ahLines.length, 1);
+    assert.match(ahLines[0], /19\.607844 Ah/);
+    assert.doesNotMatch(spec.copyText, /7 Ah/);
+    assert.equal(spec.rows.filter(item => /Ah/.test(item.value)).length, 1);
+});
+
+test('enterprise runtime voltage and efficiency are named on the calculated runtime', () => {
+    const runtimeMinutes = calculations.calculateRuntimeMinutes(7, 24, 90, 200);
+    const spec = specApi.buildUpsSearchSpec(readyInput({
+        batteryAh: 19.607844,
+        voltage: 12,
+        efficiency: 85,
+        runtimeMinutes,
+        runtimeBatteryAh: 7,
+        runtimeVoltage: 24,
+        runtimeEfficiency: 90,
+    }));
+
+    assert.equal(runtimeMinutes, 45.36);
+    const runtimeLine = spec.copyText.split('\n').find(line => line.includes(String(runtimeMinutes)));
+    assert.ok(runtimeLine);
+    assert.match(runtimeLine, /7 Ah/);
+    assert.match(runtimeLine, /24 V/);
+    assert.match(runtimeLine, /90%/);
+    assert.match(spec.copyText, /19\.607844 Ah/);
+    assert.match(spec.copyText, /12 V/);
+    assert.match(spec.copyText, /85%/);
+});
+
+test('manufacturer curve runtime names the curve battery and keeps the required Ah identifiable', () => {
+    const spec = specApi.buildUpsSearchSpec(readyInput({
+        runtimeSource: 'manufacturer',
+        runtimeMinutes: 48,
+        batteryAh: 19.607844,
+        runtimeCurveModel: 'GXE 1000',
+        runtimeCurveBatteryConfig: 'ชุดภายใน 24 V',
+    }));
+
+    const runtimeLine = spec.copyText.split('\n').find(line => line.includes('48'));
+    assert.ok(runtimeLine);
+    assert.match(runtimeLine, /GXE 1000/);
+    assert.match(runtimeLine, /ชุดภายใน 24 V/);
+    assert.doesNotMatch(runtimeLine, /19\.607844/);
+    assert.match(spec.copyText, /19\.607844 Ah/);
+    assert.equal(spec.rows.some(item => /GXE 1000/.test(item.value) || /GXE 1000/.test(item.label)), true);
+});
+
 test('copy text labels battery and runtime as estimates, and keeps voltage as a setting', () => {
     const spec = specApi.buildUpsSearchSpec(readyInput({
         runtimeSource: 'manufacturer',
