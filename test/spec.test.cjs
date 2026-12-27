@@ -192,6 +192,13 @@ test('manufacturer curve runtime names the curve battery and keeps the required 
     assert.doesNotMatch(runtimeLine, /19\.607844/);
     assert.match(spec.copyText, /19\.607844 Ah/);
     assert.equal(spec.rows.some(item => /GXE 1000/.test(item.value) || /GXE 1000/.test(item.label)), true);
+    const voltageLine = spec.copyText.split('\n').find(line => line.includes('12 V'));
+    const efficiencyLine = spec.copyText.split('\n').find(line => line.includes('85%'));
+    assert.ok(voltageLine);
+    assert.ok(efficiencyLine);
+    assert.match(voltageLine, /ความจุที่ต้องการ/);
+    assert.match(efficiencyLine, /ความจุที่ต้องการ/);
+    assert.doesNotMatch(runtimeLine, /12 V/);
 });
 
 test('copy text labels battery and runtime as estimates, and keeps voltage as a setting', () => {
@@ -206,8 +213,8 @@ test('copy text labels battery and runtime as estimates, and keeps voltage as a 
         assert.ok(line, label);
         assert.match(line, /ค่าประมาณ/);
     }
-    const voltageLine = spec.copyText.split('\n').find(item => item.includes('แรงดันแบตเตอรี่'));
-    const efficiencyLine = spec.copyText.split('\n').find(item => item.includes('สมมติฐานประสิทธิภาพ UPS'));
+    const voltageLine = spec.copyText.split('\n').find(item => item.includes('แรงดัน'));
+    const efficiencyLine = spec.copyText.split('\n').find(item => item.includes('สมมติฐานประสิทธิภาพ'));
     assert.ok(voltageLine);
     assert.ok(efficiencyLine);
     assert.doesNotMatch(voltageLine, /ค่าประมาณ/);

@@ -116,8 +116,7 @@
         const runtimeEfficiency = finiteNumber(source.runtimeEfficiency);
         const runtimeCurveModel = textValue(source.runtimeCurveModel);
         const runtimeCurveBatteryConfig = textValue(source.runtimeCurveBatteryConfig);
-        const manufacturerCurve = source.runtimeSource === 'manufacturer'
-            && (runtimeCurveModel !== '' || runtimeCurveBatteryConfig !== '');
+        const manufacturerCurve = source.runtimeSource === 'manufacturer';
         const formulaInputsDiffer = !manufacturerCurve && (
             runtimeFieldDiffers(runtimeBatteryAh, batteryAh)
             || runtimeFieldDiffers(runtimeVoltage, voltage)
@@ -132,7 +131,8 @@
         const outletsPerUps = outletPlan.outletsPerUps;
         let runtimeValue = runtimeMinutes === null ? 'ยังคำนวณไม่ได้' : formatNumber(runtimeMinutes) + ' นาที';
         if (runtimeMinutes !== null && manufacturerCurve) {
-            runtimeValue += ' จากกราฟ ' + manufacturerRuntimeNote(runtimeCurveModel, runtimeCurveBatteryConfig);
+            const curveNote = manufacturerRuntimeNote(runtimeCurveModel, runtimeCurveBatteryConfig);
+            runtimeValue += ' จากกราฟ ' + (curveNote || 'ที่นำเข้า');
         } else if (runtimeMinutes !== null && formulaInputsDiffer) {
             const runtimeNote = formulaRuntimeNote(
                 runtimeBatteryAh !== null ? runtimeBatteryAh : batteryAh,
@@ -172,13 +172,13 @@
             ),
             row(
                 'voltage',
-                'แรงดันแบตเตอรี่',
+                manufacturerCurve ? 'แรงดันที่ใช้คำนวณความจุที่ต้องการ' : 'แรงดันแบตเตอรี่',
                 voltage === null ? 'ยังไม่ได้ระบุ' : formatNumber(voltage) + ' V',
                 false,
             ),
             row(
                 'efficiency',
-                'สมมติฐานประสิทธิภาพ UPS',
+                manufacturerCurve ? 'สมมติฐานประสิทธิภาพสำหรับความจุที่ต้องการ' : 'สมมติฐานประสิทธิภาพ UPS',
                 efficiency === null ? 'ยังไม่ได้ระบุ' : formatNumber(efficiency) + '%',
                 false,
             ),
