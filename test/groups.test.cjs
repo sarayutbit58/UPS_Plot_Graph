@@ -445,6 +445,106 @@ test('grouped manufacturer-curve import accepts groups inside the curve even whe
     }), { name: 'InvalidImportDataError' });
 });
 
+const curveFixture = {
+    model: 'GXE 1000', batteryConfig: 'internal', source: 'doc', conditions: '25C',
+    points: [{ loadW: 100, runtimeMinutes: 60 }, { loadW: 200, runtimeMinutes: 30 }],
+};
+
+function exportAndImport(payload) {
+    const exported = calculations.buildExportData(payload);
+    return { exported, imported: calculations.normalizeImportData(exported) };
+}
+
+test('basic export succeeds when a group still carries a manufacturer curve and round-trips the formula runtime basic mode uses', () => {
+    const { exported, imported } = exportAndImport({
+        mode: 'basic',
+        devices: [
+            { name: 'A', load: 150, unit: 'W', plugs: 1, groupId: 'g1' },
+            { name: 'B', load: 150, unit: 'W', plugs: 1, groupId: 'g2' },
+        ],
+        groups: [
+            { id: 'g1', name: 'A', runtimeBatteryAh: null, runtimeSource: 'manufacturer', runtimeCurve: curveFixture },
+            { id: 'g2', name: 'B', runtimeBatteryAh: null, runtimeSource: 'formula', runtimeCurve: null },
+        ],
+        calculatedData: { forecastValue: 0, forecastUnit: '%' },
+        settings: { backupTime: 60, voltage: 12, efficiency: 85, runtimeBatteryAh: null },
+        runtimeSource: 'formula',
+        runtimeCurve: null,
+    });
+    assert.equal(exported.mode, 'basic');
+    assert.equal(imported.groups[0].runtimeSource, 'formula');
+    assert.equal(imported.groups[1].runtimeSource, 'formula');
+    const specs = specApi.buildGroupedUpsSearchSpecs({
+        loadValid: true,
+        devices: imported.devices,
+        groups: imported.groups,
+        forecastValue: 0,
+        forecastUnit: '%',
+        backupTimeMin: 60,
+        voltage: 12,
+        efficiency: 85,
+        runtimeVoltage: 12,
+        runtimeEfficiency: 85,
+    });
+    assert.equal(specs[0].spec.estimatedRuntimeMinutes, 60);
+    assert.equal(specs[1].spec.estimatedRuntimeMinutes, 60);
+});
+
+test('enterprise export ignores a hidden site curve when a formula group load sits outside it', () => {
+    const { imported } = exportAndImport({
+        mode: 'enterprise',
+        devices: [
+            { name: 'A', load: 150, unit: 'W', plugs: 1, groupId: 'g1' },
+            { name: 'B', load: 300, unit: 'W', plugs: 1, groupId: 'g2' },
+        ],
+        groups: [
+            { id: 'g1', name: 'A', runtimeBatteryAh: null, runtimeSource: 'manufacturer', runtimeCurve: curveFixture },
+            { id: 'g2', name: 'B', runtimeBatteryAh: null, runtimeSource: 'formula', runtimeCurve: null },
+        ],
+        calculatedData: { forecastValue: 0, forecastUnit: '%' },
+        settings: { backupTime: 60, voltage: 12, efficiency: 85, runtimeBatteryAh: null },
+        runtimeSource: 'manufacturer',
+        runtimeCurve: curveFixture,
+    });
+    assert.equal(imported.groups[0].runtimeSource, 'manufacturer');
+    assert.equal(imported.groups[1].runtimeSource, 'formula');
+    const specs = specApi.buildGroupedUpsSearchSpecs({
+        loadValid: true,
+        devices: imported.devices,
+        groups: imported.groups,
+        forecastValue: 0,
+        forecastUnit: '%',
+        backupTimeMin: 60,
+        voltage: 12,
+        efficiency: 85,
+        runtimeVoltage: 12,
+        runtimeEfficiency: 85,
+    });
+    assert.equal(specs[0].spec.estimatedRuntimeMinutes, 45);
+    assert.equal(specs[1].spec.estimatedRuntimeMinutes, 60);
+});
+
+test('enterprise export succeeds when the leftover site source is manufacturer with no curve and groups use the formula', () => {
+    const { exported, imported } = exportAndImport({
+        mode: 'enterprise',
+        devices: [
+            { name: 'A', load: 150, unit: 'W', plugs: 1, groupId: 'g1' },
+            { name: 'B', load: 150, unit: 'W', plugs: 1, groupId: 'g2' },
+        ],
+        groups: [
+            { id: 'g1', name: 'A', runtimeBatteryAh: null, runtimeSource: 'formula', runtimeCurve: null },
+            { id: 'g2', name: 'B', runtimeBatteryAh: null, runtimeSource: 'formula', runtimeCurve: null },
+        ],
+        calculatedData: { forecastValue: 0, forecastUnit: '%' },
+        settings: { backupTime: 60, voltage: 12, efficiency: 85, runtimeBatteryAh: null },
+        runtimeSource: 'manufacturer',
+        runtimeCurve: null,
+    });
+    assert.equal(exported.runtimeSource, 'formula');
+    assert.equal(exported.runtimeCurve, null);
+    assert.equal(imported.groups.every(group => group.runtimeSource === 'formula'), true);
+});
+
 test('adding a group after an imported unsafe numeric id does not hang', () => {
     const source = html.slice(
         html.indexOf('function nextGroupId()'),
@@ -493,6 +593,8 @@ test('step 1 exposes Thai group controls and summary keeps a single spec panel f
     assert.match(html, /id="groupRuntimeResults"/);
     assert.match(html, /id="siteUpsOverview"/);
     assert.match(html, /id="siteUpsRecommendations"/);
+    assert.match(html, /load_w,runtime_minutes/);
+    assert.match(html, /id="runtimeCalculateButton"/);
     assert.match(html, /function restart\(\)[\s\S]*groups = \[\]/);
     assert.match(html, /function setMode\(/);
     assert.doesNotMatch(html.slice(html.indexOf('function setMode('), html.indexOf('function updateRuntimeSourceControls(')), /groups = \[\]/);
