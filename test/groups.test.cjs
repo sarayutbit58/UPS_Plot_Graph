@@ -150,14 +150,17 @@ test('auto-filled site Ah is not used as a group runtime battery', () => {
     assert.doesNotMatch(server.copyText, new RegExp(`${siteAh} Ah`));
 });
 
-test('manual Ah runtime for a group uses that group\'s load', () => {
+test('manual Ah runtime for a group uses that group\'s load and that group\'s battery', () => {
     const unequal = [
         { name: 'Server', load: 100, unit: 'W', plugs: 1, groupId: 'g1' },
         { name: 'Switch', load: 300, unit: 'W', plugs: 1, groupId: 'g2' },
     ];
     const results = specApi.buildGroupedUpsSearchSpecs(groupedInput({
         devices: unequal,
-        runtimeBatteryAh: 7,
+        groups: [
+            { id: 'g1', name: 'ห้องเซิร์ฟเวอร์', runtimeBatteryAh: 7, runtimeSource: 'formula' },
+            { id: 'g2', name: 'กล้องวงจรปิด', runtimeBatteryAh: 7, runtimeSource: 'formula' },
+        ],
         runtimeBatteryWasAutoFilled: false,
     }));
     const server = specFor(results, 'g1');
@@ -235,6 +238,62 @@ test('forecast percent applies to each group load and forecast watts split by gr
     assert.equal(withEmpty.groups[0].forecastWatt, 40);
     assert.equal(withEmpty.groups[1].deviceLoad, 0);
     assert.equal(withEmpty.groups[1].forecastWatt, 0);
+});
+
+test('watt forecast shares stay proportional for three or more equal groups and never go negative', () => {
+    const threeGroups = [
+        { id: 'g1', name: 'A' },
+        { id: 'g2', name: 'B' },
+        { id: 'g3', name: 'C' },
+    ];
+    const threeDevices = threeGroups.map(group => ({
+        name: group.name, load: 100, unit: 'W', plugs: 1, groupId: group.id,
+    }));
+    const three = calculations.calculateGroupedLoadBreakdown(threeDevices, threeGroups, 40, 'W');
+    assert.deepEqual(three.groups.map(group => group.forecastWatt), [13.333333, 13.333333, 13.333334]);
+    assert.equal(three.groups.reduce((sum, group) => sum + group.forecastWatt, 0), 40);
+    assert.equal(three.groups.every(group => group.forecastWatt >= 0), true);
+    assert.deepEqual(three.groups.map(group => group.totalLoad), [113.333333, 113.333333, 113.333334]);
+
+    const fourGroups = [
+        { id: 'g1', name: 'A' },
+        { id: 'g2', name: 'B' },
+        { id: 'g3', name: 'C' },
+        { id: 'g4', name: 'D' },
+    ];
+    const fourDevices = fourGroups.map(group => ({
+        name: group.name, load: 100, unit: 'W', plugs: 1, groupId: group.id,
+    }));
+    const four = calculations.calculateGroupedLoadBreakdown(fourDevices, fourGroups, 40, 'W');
+    assert.equal(four.groups.every(group => group.forecastWatt >= 0), true);
+    assert.equal(four.groups.reduce((sum, group) => sum + group.forecastWatt, 0), 40);
+    assert.deepEqual(four.groups.map(group => group.forecastWatt), [10, 10, 10, 10]);
+});
+
+test('a manual runtime battery on one group does not change another group runtime', () => {
+    const unequal = [
+        { name: 'Server', load: 120, unit: 'W', plugs: 1, groupId: 'g1' },
+        { name: 'Camera', load: 40, unit: 'W', plugs: 1, groupId: 'g2' },
+    ];
+    const results = specApi.buildGroupedUpsSearchSpecs(groupedInput({
+        devices: unequal,
+        groups: [
+            { id: 'g1', name: 'ห้องเซิร์ฟเวอร์', runtimeBatteryAh: 7, runtimeSource: 'formula' },
+            { id: 'g2', name: 'กล้องวงจรปิด', runtimeBatteryAh: null, runtimeSource: 'formula' },
+        ],
+        runtimeBatteryWasAutoFilled: false,
+    }));
+    const server = specFor(results, 'g1');
+    const camera = specFor(results, 'g2');
+    const serverRuntime = calculations.calculateRuntimeMinutes(7, 12, 85, 120);
+    const cameraAh = calculations.calculateBatteryAh(40, 60, 12, 85);
+    const cameraRuntime = calculations.calculateRuntimeMinutes(cameraAh, 12, 85, 40);
+
+    assert.equal(server.estimatedRuntimeMinutes, serverRuntime);
+    assert.equal(camera.estimatedRuntimeMinutes, cameraRuntime);
+    assert.notEqual(camera.estimatedRuntimeMinutes, calculations.calculateRuntimeMinutes(7, 12, 85, 40));
+    assert.match(server.copyText, /7 Ah/);
+    assert.doesNotMatch(camera.copyText, /7 Ah/);
 });
 
 test('an empty group shows an unready spec instead of the site spec', () => {
@@ -415,6 +474,10 @@ test('step 1 exposes Thai group controls and summary keeps a single spec panel f
     assert.match(html, /id="upsSpecPanel"/);
     assert.match(html, /id="upsSpecCopyButton"/);
     assert.match(html, /id="groupUpsSpecPanels"/);
+    assert.match(html, /id="groupBatteryResults"/);
+    assert.match(html, /id="groupRuntimeResults"/);
+    assert.match(html, /id="siteUpsOverview"/);
+    assert.match(html, /id="siteUpsRecommendations"/);
     assert.match(html, /function restart\(\)[\s\S]*groups = \[\]/);
     assert.match(html, /function setMode\(/);
     assert.doesNotMatch(html.slice(html.indexOf('function setMode('), html.indexOf('function updateRuntimeSourceControls(')), /groups = \[\]/);
