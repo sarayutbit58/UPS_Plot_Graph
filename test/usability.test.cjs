@@ -169,7 +169,7 @@ test('corrupt draft JSON does not throw', () => {
     assert.equal(calculations.parseDraftJson('{"kind":"other"}'), null);
     assert.equal(calculations.parseDraftJson('{"kind":"ups-picker-draft","mode":"basic"}').mode, 'basic');
     assert.equal(calculations.parseDraftJson('{"kind":"ups-picker-draft","groups":[null]}'), null);
-    assert.equal(calculations.parseDraftJson('{"kind":"ups-picker-draft","groups":[{"id":"g1","name":"A","runtimeCurve":{"points":[]}}]}'), null);
+    assert.equal(calculations.parseDraftJson('{"kind":"ups-picker-draft","devices":[{"name":"Server","load":"120","plugs":""}]}').devices[0].plugs, '');
 });
 
 test('invalid group forecast marks the site breakdown invalid', () => {
@@ -191,6 +191,9 @@ test('paste parser keeps quoted commas, reads units case-insensitively, and reje
     const ambiguous = calculations.parsePastedDevices('UPS room 1,200', { existingCount: 0 });
     assert.equal(ambiguous.accepted.length, 0);
     assert.match(ambiguous.rejected[0].message, /จุลภาค/);
+    const rack = calculations.parsePastedDevices('Rack 2,2000', { existingCount: 0 });
+    assert.equal(rack.accepted.length, 0);
+    assert.match(rack.rejected[0].message, /จุลภาค/);
 
     const units = calculations.parsePastedDevices('Switch\t1\t100\tva', { existingCount: 0, mode: 'enterprise' });
     assert.equal(units.accepted[0].unit, 'VA');

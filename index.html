@@ -711,7 +711,7 @@
                 </div>
 
                 <div id="chartContainer" class="hidden mt-8">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-4">Runtime ตามระดับโหลด</h3>
+                    <h3 id="runtimeChartHeading" class="text-lg font-semibold text-gray-700 mb-4">Runtime ตามระดับโหลด</h3>
                     <p id="runtimeChartUnavailable" class="hidden field-help mb-3" role="status">กราฟยังไม่พร้อมใช้งาน แต่ดูค่าประมาณในตารางด้านล่างได้</p>
                     <div class="bg-white p-4 rounded-xl border border-gray-200">
                             <canvas id="runtimeChart" height="300" role="img" aria-label="กราฟกระจายแสดง Runtime โดยประมาณตามโหลดเป็นวัตต์" aria-describedby="runtimeEstimateNote"></canvas>
@@ -871,6 +871,7 @@
         let deviceView = 'cards';
         let selectedRuntimeGroupId = '';
         let undoBaseline = '';
+        let undoRestoring = false;
         let autosaveReady = false;
 
         // Calculated values storage
@@ -1092,6 +1093,9 @@
             const notes = [];
             if (calculatedData.forecastWatt > 0) {
                 notes.push(`มี Forecast ${calculatedData.forecastWatt} W รวมอยู่ในโหลด`);
+            }
+            if (groups.some(group => group.forecastValue !== undefined && group.forecastValue !== null && group.forecastValue !== '')) {
+                notes.push('มี Forecast รายกลุ่มที่ยังใช้ในโหมดพื้นฐาน');
             }
             if (devices.some(device => device.unit === 'VA')) {
                 notes.push('มีโหลด VA ที่แปลงเป็น W ด้วย PF 0.8');
@@ -1467,12 +1471,12 @@
                 runtimeBatteryAh: extras.runtimeBatteryAh === undefined ? null : extras.runtimeBatteryAh,
                 runtimeSource: runtimeSourceValue,
                 runtimeCurve: extras.runtimeCurve ? extras.runtimeCurve : null,
-                runtimeCurveDraft: extras.runtimeCurve ? {
+                runtimeCurveDraft: extras.runtimeCurveDraft || (extras.runtimeCurve ? {
                     model: extras.runtimeCurve.model || '',
                     batteryConfig: extras.runtimeCurve.batteryConfig || '',
                     source: extras.runtimeCurve.source || '',
                     conditions: extras.runtimeCurve.conditions || '',
-                } : { model: '', batteryConfig: '', source: '', conditions: '' },
+                } : { model: '', batteryConfig: '', source: '', conditions: '' }),
                 runtimeCurveStatus: extras.runtimeCurve && Array.isArray(extras.runtimeCurve.points) && extras.runtimeCurve.points.length
                     ? `โหลดแล้ว ${extras.runtimeCurve.points.length} จุด (${extras.runtimeCurve.points[0].loadW}–${extras.runtimeCurve.points[extras.runtimeCurve.points.length - 1].loadW} W)`
                     : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้',
@@ -2065,6 +2069,8 @@
                 ? `กราฟที่นำเข้า ${curveSource.model} · ${curveSource.batteryConfig} · อ้างอิงที่ผู้ใช้ระบุ: ${curveSource.source}${curveSource.conditions ? ` · เงื่อนไข: ${curveSource.conditions}` : ''} (แทรกเชิงเส้นเฉพาะระหว่างจุด; กราฟใช้ค่าก่อนปัด จึงอาจละเอียดกว่าตัวเลขสรุป)`
                 : 'กราฟนี้เป็นค่าประมาณจากสูตร Ah แบบเชิงเส้น ไม่ใช่กราฟทดสอบของ UPS รุ่นใดรุ่นหนึ่ง โหมดพื้นฐานใช้ค่าเริ่มต้น 12 V และประสิทธิภาพ 85% สำหรับยืนยันการใช้งานจริงให้เทียบกราฟ Runtime จากผู้ผลิตตามรุ่นและชุดแบตเตอรี่';
             document.getElementById('runtimeEstimateNote').textContent = sourceNote;
+            const chartHeading = document.getElementById('runtimeChartHeading');
+            if (chartHeading) chartHeading.textContent = group ? `Runtime ตามระดับโหลด · ${group.name}` : 'Runtime ตามระดับโหลด';
             document.getElementById('runtimeChart').setAttribute('aria-label', useManufacturerCurve && curveSource
                 ? `กราฟ Runtime ที่นำเข้า ${curveSource.model} ตามโหลดเป็นวัตต์`
                 : 'กราฟกระจายแสดง Runtime โดยประมาณตามโหลดเป็นวัตต์');
@@ -3382,6 +3388,8 @@
         function draftFingerprint() {
             const draft = captureDraft();
             delete draft.currentStep;
+            if (draft.runtimeBatteryWasAutoFilled && draft.settings) draft.settings.runtimeBatteryAh = '';
+            delete draft.runtimeBatteryWasAutoFilled;
             return JSON.stringify(draft);
         }
 
@@ -3417,15 +3425,21 @@
                     runtimeCurveDraft: group.runtimeCurveDraft,
                 })),
                 settings: {
-                    backupTime: document.getElementById('backupTimeMin')?.value || '60',
-                    voltage: document.getElementById('batteryVoltage')?.value || '12',
-                    efficiency: document.getElementById('upsEfficiency')?.value || '85',
+                    backupTime: document.getElementById('backupTimeMin')?.value ?? '60',
+                    voltage: document.getElementById('batteryVoltage')?.value ?? '12',
+                    efficiency: document.getElementById('upsEfficiency')?.value ?? '85',
                     runtimeBatteryAh: document.getElementById('runtimeBatteryAh')?.value || '',
                     forecastValue: document.getElementById('forecastValue')?.value || '',
                     forecastUnit: calculatedData.forecastUnit || '%',
                 },
                 runtimeSource,
                 runtimeCurve,
+                runtimeCurveDraft: {
+                    model: document.getElementById('runtimeCurveModel')?.value || '',
+                    batteryConfig: document.getElementById('runtimeCurveBatteryConfig')?.value || '',
+                    source: document.getElementById('runtimeCurveSource')?.value || '',
+                    conditions: document.getElementById('runtimeCurveConditions')?.value || '',
+                },
                 runtimeBatteryWasAutoFilled,
                 enterpriseBatterySettings,
                 newGroupName: document.getElementById('newDeviceGroupName')?.value || '',
@@ -3452,8 +3466,8 @@
 
 
         function bindAutosave() {
-            document.addEventListener('input', scheduleAutosave);
-            document.addEventListener('change', scheduleAutosave);
+            document.addEventListener('input', () => { noteUserEdit(); scheduleAutosave(); });
+            document.addEventListener('change', () => { noteUserEdit(); scheduleAutosave(); });
         }
 
         function restoreAutosavedDraft() {
@@ -3472,7 +3486,6 @@
                 restoreDraft(draft);
                 return true;
             } catch (_) {
-                try { localStorage.removeItem(UPScalculations.DRAFT_STORAGE_KEY); } catch (_) {}
                 restoringDraft = false;
                 return false;
             }
@@ -3494,6 +3507,7 @@
                 if (source.voltage !== undefined) group.voltage = source.voltage;
                 if (source.forecastValue !== undefined) group.forecastValue = source.forecastValue;
                 if (source.forecastUnit !== undefined) group.forecastUnit = source.forecastUnit;
+                if (source.runtimeCurveDraft) group.runtimeCurveDraft = source.runtimeCurveDraft;
             });
             groupIdCounter = 0;
             syncGroupIdCounter();
@@ -3511,10 +3525,11 @@
             document.getElementById('forecastValue').value = draft.settings?.forecastValue ?? '';
             document.getElementById('newDeviceGroupName').value = draft.newGroupName || '';
             document.getElementById('pasteDevicesInput').value = draft.pasteText || '';
-            document.getElementById('runtimeCurveModel').value = runtimeCurve ? runtimeCurve.model : '';
-            document.getElementById('runtimeCurveBatteryConfig').value = runtimeCurve ? runtimeCurve.batteryConfig : '';
-            document.getElementById('runtimeCurveSource').value = runtimeCurve ? runtimeCurve.source : '';
-            document.getElementById('runtimeCurveConditions').value = runtimeCurve ? runtimeCurve.conditions : '';
+            const curveDraft = draft.runtimeCurveDraft || {};
+            document.getElementById('runtimeCurveModel').value = runtimeCurve ? runtimeCurve.model : (curveDraft.model || '');
+            document.getElementById('runtimeCurveBatteryConfig').value = runtimeCurve ? runtimeCurve.batteryConfig : (curveDraft.batteryConfig || '');
+            document.getElementById('runtimeCurveSource').value = runtimeCurve ? runtimeCurve.source : (curveDraft.source || '');
+            document.getElementById('runtimeCurveConditions').value = runtimeCurve ? runtimeCurve.conditions : (curveDraft.conditions || '');
             document.getElementById('deviceList').innerHTML = '';
             deviceIdCounter = 0;
             const draftDevices = Array.isArray(draft.devices) && draft.devices.length ? draft.devices : [{}];
@@ -3526,9 +3541,9 @@
                 card.querySelector('.device-quantity').value = device.quantity ?? '1';
                 card.querySelector('.device-load').value = device.load || '';
                 if (card.querySelector('.device-unit')) card.querySelector('.device-unit').value = device.unit || 'W';
-                card.querySelector('.device-plugs').value = device.plugs ?? '1';
+                card.querySelector('.device-plugs').value = device.plugs ?? '';
                 card.dataset.convertedFromVa = device.convertedFromVa || 'false';
-                restorePlugGroups(card, device.plugGroups);
+                restorePlugGroups(card, device.plugGroups, device.plugs);
                 updateDeviceLoadLabel(card);
             });
             setMode(currentMode, true);
@@ -3539,16 +3554,24 @@
             setDeviceView(deviceView);
             updateRuntimeSourceControls();
             updateTotalLoad();
-            if (runtimeBatteryWasAutoFilled) {
-                const runtimeBattery = document.getElementById('runtimeBatteryAh');
-                if (runtimeBattery) runtimeBattery.value = '';
-            }
             showStep(currentStep);
             recalculateVisibleResults();
+            if (runtimeBatteryWasAutoFilled) syncRuntimeBatteryAh();
             restoringDraft = false;
+            if (undoStack.length) rememberUndoBaseline();
         }
 
-        function restorePlugGroups(card, plugGroups) {
+        function restorePlugGroups(card, plugGroups, plugs) {
+            if (plugs === '' || plugs === null || plugs === undefined) {
+                if (Array.isArray(plugGroups)) {
+                    card.querySelectorAll('.device-plug-group').forEach(input => {
+                        const match = plugGroups.find(group => (group.connector || '') === (input.dataset.connector || ''));
+                        if (match) input.value = match.count ?? '';
+                    });
+                }
+                updatePlugGroupFeedback(card);
+                return;
+            }
             try {
                 initializePlugGroups(card, plugGroups);
             } catch (_) {
@@ -3572,18 +3595,30 @@
             if (button) button.disabled = undoStack.length === 0;
         }
 
+        function clearUndoHistory() {
+            undoStack = [];
+            undoBaseline = '';
+            updateUndoButton();
+        }
+
+        function noteUserEdit() {
+            if (restoringDraft || undoRestoring || !undoStack.length) return;
+            if (undoBaseline && draftFingerprint() !== undoBaseline) clearUndoHistory();
+        }
+
         function undoLastDestructiveAction() {
             if (!undoStack.length) return;
             if (undoBaseline && draftFingerprint() !== undoBaseline) {
-                const status = document.getElementById('autosaveStatus');
-                if (status) status.textContent = 'มีการแก้ไขหลังจากนั้น จึงไม่เลิกทำ เพื่อไม่ให้ทิ้งงานล่าสุด';
+                clearUndoHistory();
                 return;
             }
             const draft = undoStack.pop();
-            undoBaseline = '';
             updateUndoButton();
             if (!draft) return;
+            undoRestoring = true;
             restoreDraft(draft);
+            undoRestoring = false;
+            rememberUndoBaseline();
             scheduleAutosave();
         }
 
@@ -3750,7 +3785,7 @@
             table.innerHTML = `<thead><tr>
                 ${groups.length ? '<th>เลือก</th>' : ''}
                 <th>ชื่อ</th><th>จำนวน</th><th>กำลังไฟ</th>
-                <th class="enterprise-only">หน่วย</th><th>ปลั๊ก</th>
+                <th class="enterprise-only">หน่วย</th><th class="enterprise-only">ปลั๊ก</th>
                 ${groups.length ? '<th>กลุ่ม</th>' : ''}
                 <th>จัดการ</th>
             </tr></thead>`;
@@ -3764,7 +3799,7 @@
                     `<td><input data-device-id="${id}" data-field="quantity" value="${escapeHtml(card.querySelector('.device-quantity').value)}"></td>`,
                     `<td><input data-device-id="${id}" data-field="load" value="${escapeHtml(card.querySelector('.device-load').value)}"></td>`,
                     `<td class="enterprise-only"><select data-device-id="${id}" data-field="unit"><option value="W">W</option><option value="VA">VA</option></select></td>`,
-                    `<td><input data-device-id="${id}" data-field="plugs" value="${escapeHtml(card.querySelector('.device-plugs').value)}"></td>`,
+                    `<td class="enterprise-only"><input data-device-id="${id}" data-field="plugs" value="${escapeHtml(card.querySelector('.device-plugs').value)}"></td>`,
                     groups.length ? `<td><select data-device-id="${id}" data-field="group">${groups.map(group => `<option value="${escapeHtml(group.id)}">${escapeHtml(group.name)}</option>`).join('')}<option value="">ยังไม่ได้เลือกกลุ่ม</option></select></td>` : '',
                     `<td><button type="button" data-duplicate="${id}">สำเนา</button> <button type="button" data-remove="${id}">ลบ</button></td>`,
                 ];
@@ -3853,6 +3888,7 @@
             });
             layoutDeviceList();
             updateTotalLoad();
+            rememberUndoBaseline();
         }
 
         function isUntouchedStarterDevice() {

@@ -1274,7 +1274,7 @@
 
     function pastedRowLooksAmbiguous(line, cells) {
         if (line.includes('\t') || line.includes('"')) return false;
-        return cells.length === 2 && /\d$/.test(cells[0]) && /^\d{3}$/.test(cells[1]);
+        return cells.length === 2 && /\d$/.test(cells[0]) && /^\d+(?:\.\d+)?$/.test(cells[1]);
     }
 
     function looksLikePasteHeader(cells) {
@@ -1382,9 +1382,6 @@
                 return null;
             }
             if (data.devices !== undefined && !Array.isArray(data.devices)) return null;
-            if (Array.isArray(data.groups) && data.groups.some(group => group.runtimeCurve && (!Array.isArray(group.runtimeCurve.points) || group.runtimeCurve.points.length === 0))) {
-                return null;
-            }
             return data;
         } catch (_) {
             return null;
