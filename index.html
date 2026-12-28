@@ -496,7 +496,7 @@
                 <p id="deviceLimitNotice" class="field-help mt-2 text-amber-700 hidden" role="status" aria-live="polite"></p>
                 <div class="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
                     <label for="pasteDevicesInput" class="field-label">วางแถวจาก Excel หรือสเปรดชีต</label>
-                    <p class="field-help mb-2">คัดลอกคอลัมน์ ชื่อ, จำนวน, กำลังไฟ, หน่วย, ปลั๊ก และชื่อกลุ่มถ้ามี แล้ววางที่นี่ แถวที่ไม่ผ่านการตรวจจะถูกรายงานและไม่ถูกเพิ่ม</p>
+                    <p class="field-help mb-2">วางแถวจากสเปรดชีตโดยคั่นด้วยแท็บ หรือคั่นด้วยจุลภาคตามลำดับ ชื่อ, จำนวน, กำลังไฟ, หน่วย, ปลั๊ก, ชื่อกลุ่ม ชื่อที่มีจุลภาคต้องใส่เครื่องหมายคำพูด แถวที่ไม่ผ่านการตรวจจะถูกรายงานและไม่ถูกเพิ่ม</p>
                     <textarea id="pasteDevicesInput" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm" placeholder="Router	1	120"></textarea>
                     <div id="pasteTargetGroupWrap" class="mt-2 hidden">
                         <label for="pasteTargetGroup" class="field-label">กลุ่มปลายทางของแถวที่ไม่ได้ระบุกลุ่ม</label>
@@ -872,6 +872,7 @@
         let selectedRuntimeGroupId = '';
         let undoBaseline = '';
         let undoRestoring = false;
+        let undoNotesSuspended = false;
         let autosaveReady = false;
 
         // Calculated values storage
@@ -944,6 +945,7 @@
                 calculateRuntime();
             }
             if (currentStep === 4) updateSummary();
+            noteUserEdit();
         }
 
         function updateRuntimeSourceControls() {
@@ -1720,6 +1722,7 @@
             updateDeviceLoadLabel(card);
             layoutDeviceList();
             updateTotalLoad();
+            noteUserEdit();
         }
 
         function removeDevice(id) {
@@ -1876,8 +1879,8 @@
             percentBtn.setAttribute('aria-pressed', String(unit === '%'));
             wattBtn.setAttribute('aria-pressed', String(unit === 'W'));
 
-            // Recalculate
             updateTotalLoad();
+            noteUserEdit();
         }
 
         // Battery Calculator
@@ -2958,6 +2961,7 @@
             }
 
             updateStepIndicators();
+            updateUndoButton();
             if (moveFocus) document.getElementById(`step${step}-heading`).focus();
         }
 
@@ -2972,87 +2976,92 @@
 
         function restart() {
             pushUndoSnapshot();
-            runtimeCurveImportVersion++;
-            jsonImportVersion++;
-            currentStep = 1;
-            loadInputValid = true;
-            precisionInvalidTarget = null;
-            invalidPlugIndex = null;
-            invalidQuantityIndex = null;
-            runtimeBatteryWasAutoFilled = false;
-            runtimeSource = 'formula';
-            runtimeCurve = null;
-            runtimeCurvePoints = [];
-            enterpriseBatterySettings = { voltage: 12, efficiency: 85 };
-            devices = [];
-            groups = [];
-            groupIdCounter = 0;
-            calculatedData = {
-                totalLoad: 0,
-                deviceLoad: 0,
-                forecastValue: 0,
-                forecastUnit: '%',
-                forecastWatt: 0,
-                batteryAh: 0,
-                voltage: 12,
-                efficiency: 85,
-                backupTime: 60,
-                runtime: null
-            };
+            undoNotesSuspended = true;
+            try {
+                runtimeCurveImportVersion++;
+                jsonImportVersion++;
+                currentStep = 1;
+                loadInputValid = true;
+                precisionInvalidTarget = null;
+                invalidPlugIndex = null;
+                invalidQuantityIndex = null;
+                runtimeBatteryWasAutoFilled = false;
+                runtimeSource = 'formula';
+                runtimeCurve = null;
+                runtimeCurvePoints = [];
+                enterpriseBatterySettings = { voltage: 12, efficiency: 85 };
+                devices = [];
+                groups = [];
+                groupIdCounter = 0;
+                calculatedData = {
+                    totalLoad: 0,
+                    deviceLoad: 0,
+                    forecastValue: 0,
+                    forecastUnit: '%',
+                    forecastWatt: 0,
+                    batteryAh: 0,
+                    voltage: 12,
+                    efficiency: 85,
+                    backupTime: 60,
+                    runtime: null
+                };
 
-            // Clear device list
-            document.getElementById('deviceList').innerHTML = '';
-            document.getElementById('newDeviceGroupName').value = '';
-            setDeviceGroupError('');
-            renderDeviceGroups();
-            addDevice();
-            layoutDeviceList();
-            updateSiteScopeLabels();
-            document.getElementById('groupBatteryResults')?.replaceChildren();
-            document.getElementById('groupRuntimeResults')?.replaceChildren();
-            document.getElementById('upsSpecPanel').classList.remove('hidden');
-            document.getElementById('groupUpsSpecPanels').classList.add('hidden');
-            document.getElementById('groupUpsSpecPanels').replaceChildren();
+                // Clear device list
+                document.getElementById('deviceList').innerHTML = '';
+                document.getElementById('newDeviceGroupName').value = '';
+                setDeviceGroupError('');
+                renderDeviceGroups();
+                addDevice();
+                layoutDeviceList();
+                updateSiteScopeLabels();
+                document.getElementById('groupBatteryResults')?.replaceChildren();
+                document.getElementById('groupRuntimeResults')?.replaceChildren();
+                document.getElementById('upsSpecPanel').classList.remove('hidden');
+                document.getElementById('groupUpsSpecPanels').classList.add('hidden');
+                document.getElementById('groupUpsSpecPanels').replaceChildren();
 
-            // Reset displays
-            document.getElementById('totalLoad').textContent = '0 W';
-            document.getElementById('deviceLoadOnly').textContent = '0 W';
-            document.getElementById('forecastLoadDisplay').textContent = '0 W';
-            document.getElementById('forecastRowDisplay').classList.add('hidden');
-            document.getElementById('forecastPreview').classList.add('hidden');
-            document.getElementById('batteryResult').classList.add('hidden');
-            document.getElementById('runtimeResult').classList.add('hidden');
-            document.getElementById('chartContainer').classList.add('hidden');
-            document.getElementById('runtimeBatteryAh').value = '';
-            document.getElementById('runtimeCurveModel').value = '';
-            document.getElementById('runtimeCurveBatteryConfig').value = '';
-            document.getElementById('runtimeCurveSource').value = '';
-            document.getElementById('runtimeCurveConditions').value = '';
-            document.getElementById('runtimeCurveFile').value = '';
-            document.getElementById('runtimeCurveStatus').textContent = 'ยังไม่ได้โหลดกราฟ Runtime';
-            document.getElementById('runtimeDataTable').replaceChildren();
-            if (runtimeChart) {
-                runtimeChart.destroy();
-                runtimeChart = null;
+                // Reset displays
+                document.getElementById('totalLoad').textContent = '0 W';
+                document.getElementById('deviceLoadOnly').textContent = '0 W';
+                document.getElementById('forecastLoadDisplay').textContent = '0 W';
+                document.getElementById('forecastRowDisplay').classList.add('hidden');
+                document.getElementById('forecastPreview').classList.add('hidden');
+                document.getElementById('batteryResult').classList.add('hidden');
+                document.getElementById('runtimeResult').classList.add('hidden');
+                document.getElementById('chartContainer').classList.add('hidden');
+                document.getElementById('runtimeBatteryAh').value = '';
+                document.getElementById('runtimeCurveModel').value = '';
+                document.getElementById('runtimeCurveBatteryConfig').value = '';
+                document.getElementById('runtimeCurveSource').value = '';
+                document.getElementById('runtimeCurveConditions').value = '';
+                document.getElementById('runtimeCurveFile').value = '';
+                document.getElementById('runtimeCurveStatus').textContent = 'ยังไม่ได้โหลดกราฟ Runtime';
+                document.getElementById('runtimeDataTable').replaceChildren();
+                if (runtimeChart) {
+                    runtimeChart.destroy();
+                    runtimeChart = null;
+                }
+
+                // Reset inputs
+                document.getElementById('forecastValue').value = '';
+                document.getElementById('backupTimeMin').value = 60;
+                document.getElementById('batteryVoltage').value = 12;
+                document.getElementById('upsEfficiency').value = 85;
+                updateDashboardMetrics();
+
+                // Reset forecast unit toggle to default (%)
+                setForecastUnit('%');
+                updateRuntimeSourceControls();
+
+                const siteName = document.getElementById('siteName');
+                if (siteName) siteName.value = '';
+                showStep(1);
+                document.querySelector('.device-load')?.focus();
+                rememberUndoBaseline();
+                scheduleAutosave();
+            } finally {
+                undoNotesSuspended = false;
             }
-
-            // Reset inputs
-            document.getElementById('forecastValue').value = '';
-            document.getElementById('backupTimeMin').value = 60;
-            document.getElementById('batteryVoltage').value = 12;
-            document.getElementById('upsEfficiency').value = 85;
-            updateDashboardMetrics();
-
-            // Reset forecast unit toggle to default (%)
-            setForecastUnit('%');
-            updateRuntimeSourceControls();
-
-            const siteName = document.getElementById('siteName');
-            if (siteName) siteName.value = '';
-            showStep(1);
-            document.querySelector('.device-load')?.focus();
-            rememberUndoBaseline();
-            scheduleAutosave();
         }
 
         // Export to JSON
@@ -3186,6 +3195,7 @@
                         return;
                     }
                     pushUndoSnapshot();
+                    undoNotesSuspended = true;
                     runtimeCurveImportVersion++;
                     currentStep = 1;
                     devices = normalized.devices;
@@ -3308,8 +3318,10 @@
                     currentStep = 1;
                     showStep(1, true);
                     rememberUndoBaseline();
+                    undoNotesSuspended = false;
 
                 } catch (error) {
+                    undoNotesSuspended = false;
                     const reason = error instanceof SyntaxError
                         ? 'รูปแบบ JSON ไม่ถูกต้อง'
                         : error.name === 'InvalidImportDataError' ? error.message : 'ตรวจสอบไฟล์ JSON';
@@ -3388,8 +3400,24 @@
         function draftFingerprint() {
             const draft = captureDraft();
             delete draft.currentStep;
-            if (draft.runtimeBatteryWasAutoFilled && draft.settings) draft.settings.runtimeBatteryAh = '';
+            delete draft.deviceView;
+            delete draft.selectedRuntimeGroupId;
+            if (draft.settings && (draft.runtimeBatteryWasAutoFilled || draft.settings.runtimeBatteryAh === '')) {
+                delete draft.settings.runtimeBatteryAh;
+            }
             delete draft.runtimeBatteryWasAutoFilled;
+            draft.groups = (draft.groups || []).map(group => ({
+                id: group.id,
+                name: group.name,
+                backupTime: group.backupTime,
+                voltage: group.voltage,
+                forecastValue: group.forecastValue,
+                forecastUnit: group.forecastUnit,
+                runtimeBatteryAh: group.runtimeBatteryAh,
+                runtimeSource: group.runtimeSource,
+                runtimeCurve: group.runtimeCurve,
+                runtimeCurveDraft: group.runtimeCurveDraft,
+            }));
             return JSON.stringify(draft);
         }
 
@@ -3410,13 +3438,16 @@
                 deviceView,
                 selectedRuntimeGroupId,
                 devices: [...document.querySelectorAll('.device-card')].map(card => ({
-                    name: card.querySelector('.device-name')?.value || '',
-                    quantity: card.querySelector('.device-quantity')?.value || '',
-                    load: card.querySelector('.device-load')?.value || '',
-                    unit: card.querySelector('.device-unit')?.value || 'W',
-                    plugs: card.querySelector('.device-plugs')?.value || '',
-                    groupId: card.querySelector('.device-group')?.value || '',
-                    plugGroups: readPlugGroups(card),
+                    name: card.querySelector('.device-name')?.value ?? '',
+                    quantity: card.querySelector('.device-quantity')?.value ?? '',
+                    load: card.querySelector('.device-load')?.value ?? '',
+                    unit: card.querySelector('.device-unit')?.value ?? 'W',
+                    plugs: card.querySelector('.device-plugs')?.value ?? '',
+                    groupId: card.querySelector('.device-group')?.value ?? '',
+                    plugGroups: [...card.querySelectorAll('.device-plug-group')].map(input => ({
+                        connector: input.dataset.connector || null,
+                        count: input.value,
+                    })),
                     convertedFromVa: card.dataset.convertedFromVa || 'false',
                 })),
                 groups: groups.map(group => ({
@@ -3428,8 +3459,8 @@
                     backupTime: document.getElementById('backupTimeMin')?.value ?? '60',
                     voltage: document.getElementById('batteryVoltage')?.value ?? '12',
                     efficiency: document.getElementById('upsEfficiency')?.value ?? '85',
-                    runtimeBatteryAh: document.getElementById('runtimeBatteryAh')?.value || '',
-                    forecastValue: document.getElementById('forecastValue')?.value || '',
+                    runtimeBatteryAh: document.getElementById('runtimeBatteryAh')?.value ?? '',
+                    forecastValue: document.getElementById('forecastValue')?.value ?? '',
                     forecastUnit: calculatedData.forecastUnit || '%',
                 },
                 runtimeSource,
@@ -3537,10 +3568,10 @@
                 addDevice(device.groupId || '');
                 const card = document.getElementById(`device-${deviceIdCounter}`);
                 if (!card) return;
-                card.querySelector('.device-name').value = device.name || '';
-                card.querySelector('.device-quantity').value = device.quantity ?? '1';
-                card.querySelector('.device-load').value = device.load || '';
-                if (card.querySelector('.device-unit')) card.querySelector('.device-unit').value = device.unit || 'W';
+                card.querySelector('.device-name').value = device.name ?? '';
+                card.querySelector('.device-quantity').value = device.quantity ?? '';
+                card.querySelector('.device-load').value = device.load ?? '';
+                if (card.querySelector('.device-unit')) card.querySelector('.device-unit').value = device.unit ?? 'W';
                 card.querySelector('.device-plugs').value = device.plugs ?? '';
                 card.dataset.convertedFromVa = device.convertedFromVa || 'false';
                 restorePlugGroups(card, device.plugGroups, device.plugs);
@@ -3554,6 +3585,7 @@
             setDeviceView(deviceView);
             updateRuntimeSourceControls();
             updateTotalLoad();
+            if (currentStep >= 2) calculateBatteryAh();
             showStep(currentStep);
             recalculateVisibleResults();
             if (runtimeBatteryWasAutoFilled) syncRuntimeBatteryAh();
@@ -3562,21 +3594,15 @@
         }
 
         function restorePlugGroups(card, plugGroups, plugs) {
-            if (plugs === '' || plugs === null || plugs === undefined) {
-                if (Array.isArray(plugGroups)) {
-                    card.querySelectorAll('.device-plug-group').forEach(input => {
-                        const match = plugGroups.find(group => (group.connector || '') === (input.dataset.connector || ''));
-                        if (match) input.value = match.count ?? '';
-                    });
-                }
-                updatePlugGroupFeedback(card);
-                return;
-            }
-            try {
-                initializePlugGroups(card, plugGroups);
-            } catch (_) {
-                initializePlugGroups(card);
-            }
+            card.querySelector('.device-plugs').value = plugs ?? '';
+            const saved = Array.isArray(plugGroups) ? plugGroups : [];
+            card.querySelectorAll('.device-plug-group').forEach(input => {
+                const match = saved.find(group => (group.connector || '') === (input.dataset.connector || ''));
+                if (match) input.value = match.count ?? '';
+                else if (!saved.length && !input.dataset.connector) input.value = plugs ?? '';
+                input.dataset.previous = input.value;
+            });
+            updatePlugGroupFeedback(card);
         }
 
         function pushUndoSnapshot() {
@@ -3588,11 +3614,16 @@
 
         function rememberUndoBaseline() {
             undoBaseline = undoStack.length ? draftFingerprint() : '';
+            updateUndoButton();
+        }
+
+        function undoAvailable() {
+            return undoStack.length > 0 && (!undoBaseline || draftFingerprint() === undoBaseline);
         }
 
         function updateUndoButton() {
             const button = document.getElementById('undoButton');
-            if (button) button.disabled = undoStack.length === 0;
+            if (button) button.disabled = !undoAvailable();
         }
 
         function clearUndoHistory() {
@@ -3602,14 +3633,14 @@
         }
 
         function noteUserEdit() {
-            if (restoringDraft || undoRestoring || !undoStack.length) return;
+            if (restoringDraft || undoRestoring || undoNotesSuspended || !undoStack.length) return;
             if (undoBaseline && draftFingerprint() !== undoBaseline) clearUndoHistory();
+            else updateUndoButton();
         }
 
         function undoLastDestructiveAction() {
-            if (!undoStack.length) return;
-            if (undoBaseline && draftFingerprint() !== undoBaseline) {
-                clearUndoHistory();
+            if (!undoAvailable()) {
+                if (undoStack.length) clearUndoHistory();
                 return;
             }
             const draft = undoStack.pop();
@@ -3773,6 +3804,7 @@
             if (deviceView === 'table') renderDeviceTable();
             syncTableAddDeviceBar();
             refreshDeviceTableIfVisible();
+            updateUndoButton();
             scheduleAutosave();
         }
 
@@ -3875,6 +3907,7 @@
             layoutDeviceList();
             updateTotalLoad();
             refreshDeviceTableIfVisible();
+            noteUserEdit();
         }
 
         function moveSelectedDevicesToGroup() {
@@ -3933,6 +3966,7 @@
             layoutDeviceList();
             updateTotalLoad();
             refreshDeviceTableIfVisible();
+            noteUserEdit();
         }
 
         function renderSelectedGroupRuntimeChart() {

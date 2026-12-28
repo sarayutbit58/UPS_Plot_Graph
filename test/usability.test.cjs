@@ -182,18 +182,19 @@ test('invalid group forecast marks the site breakdown invalid', () => {
     assert.equal(result.site.valid, false);
 });
 
-test('paste parser keeps quoted commas, reads units case-insensitively, and rejects ambiguous comma loads', () => {
+test('paste parser keeps quoted commas and reads unquoted comma columns in order', () => {
     const quoted = calculations.parsePastedDevices('"UPS room 1,200",1,120', { existingCount: 0, mode: 'enterprise' });
     assert.equal(quoted.accepted.length, 1);
     assert.equal(quoted.accepted[0].name, 'UPS room 1,200');
     assert.equal(quoted.accepted[0].load, 120);
 
-    const ambiguous = calculations.parsePastedDevices('UPS room 1,200', { existingCount: 0 });
-    assert.equal(ambiguous.accepted.length, 0);
-    assert.match(ambiguous.rejected[0].message, /จุลภาค/);
-    const rack = calculations.parsePastedDevices('Rack 2,2000', { existingCount: 0 });
-    assert.equal(rack.accepted.length, 0);
-    assert.match(rack.rejected[0].message, /จุลภาค/);
+    const twoColumn = calculations.parsePastedDevices('Switch 24,60', { existingCount: 0 });
+    assert.equal(twoColumn.accepted.length, 1);
+    assert.equal(twoColumn.accepted[0].name, 'Switch 24');
+    assert.equal(twoColumn.accepted[0].load, 60);
+    const decimalLoad = calculations.parsePastedDevices('Rack 2,20.5', { existingCount: 0 });
+    assert.equal(decimalLoad.accepted[0].name, 'Rack 2');
+    assert.equal(decimalLoad.accepted[0].load, 20.5);
 
     const units = calculations.parsePastedDevices('Switch\t1\t100\tva', { existingCount: 0, mode: 'enterprise' });
     assert.equal(units.accepted[0].unit, 'VA');

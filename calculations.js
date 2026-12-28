@@ -1272,11 +1272,6 @@
         return cells;
     }
 
-    function pastedRowLooksAmbiguous(line, cells) {
-        if (line.includes('\t') || line.includes('"')) return false;
-        return cells.length === 2 && /\d$/.test(cells[0]) && /^\d+(?:\.\d+)?$/.test(cells[1]);
-    }
-
     function looksLikePasteHeader(cells) {
         const joined = cells.join(' ').toLowerCase();
         return /ชื่อ|อุปกรณ์|name|load|กำลัง|quantity|จำนวน|หน่วย|unit|plug|ปลั๊ก|กลุ่ม|group/.test(joined)
@@ -1300,10 +1295,6 @@
         for (let index = start; index < lines.length; index++) {
             const rowNumber = index + 1;
             const cells = splitPastedRow(lines[index]);
-            if (pastedRowLooksAmbiguous(lines[index], cells)) {
-                rejected.push({ row: rowNumber, message: 'แถวนี้มีจุลภาคที่อ่านได้หลายแบบ กรุณาใช้แท็บหรือใส่เครื่องหมายคำพูด' });
-                continue;
-            }
             if (existingCount + accepted.length >= MAX_DEVICES) {
                 rejected.push({ row: rowNumber, message: `เพิ่มได้สูงสุด ${MAX_DEVICES} รายการ` });
                 continue;
