@@ -278,6 +278,38 @@
         #browserCompatibilityNotice { display: none; max-width: 720px; margin: 32px auto; padding: 24px; border: 1px solid #d97706; border-radius: 16px; background: #fffbeb; color: #713f12; }
         .unsupported-browser #browserCompatibilityNotice { display: block; }
         .unsupported-browser body > :not(#browserCompatibilityNotice) { display: none !important; }
+        .workspace-toolbar {
+            display: flex; flex-wrap: wrap; gap: 8px; align-items: end;
+            margin: 0 0 16px; padding: 12px; background: var(--surface);
+            border: 1px solid var(--line); border-radius: 12px;
+        }
+        .workspace-toolbar .toolbar-field { flex: 1 1 180px; min-width: 160px; }
+        .workspace-toolbar button, .workspace-toolbar .import-control { min-height: 44px; }
+        .workspace-toolbar button:disabled { opacity: .45; cursor: not-allowed; }
+        body[data-mode="enterprise"] td.enterprise-only,
+        body[data-mode="enterprise"] th.enterprise-only { display: table-cell !important; }
+        .device-group-block, .unassigned-block {
+            border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f8fafc;
+        }
+        .device-group-block h3, .unassigned-block h3 { margin: 0 0 8px; font-size: 16px; }
+        .device-table-wrap { overflow-x: auto; }
+        .device-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .device-table th, .device-table td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; }
+        .device-table input, .device-table select { min-height: 40px; width: 100%; }
+        .bulk-move-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 12px; }
+        .bulk-move-bar.hidden, .device-table-wrap.hidden, #deviceList.hidden { display: none !important; }
+        .group-compare-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .group-compare-table th, .group-compare-table td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; }
+        #printReport { display: none; }
+        @media print {
+            body { background: #fff; }
+            .app-header, .dashboard-shell, .app-footer, .workspace-toolbar, #browserCompatibilityNotice { display: none !important; }
+            #printReport { display: block !important; padding: 16px; color: #111; }
+            #printReport h1 { font-size: 22px; margin: 0 0 8px; }
+            #printReport h2 { font-size: 16px; margin: 16px 0 8px; }
+            #printReport table { width: 100%; border-collapse: collapse; }
+            #printReport th, #printReport td { border: 1px solid #ccc; padding: 6px; text-align: left; font-size: 12px; }
+        }
 
         @media (max-width: 1000px) {
             .dashboard-shell { grid-template-columns: 210px minmax(0, 1fr); gap: 16px; padding: 16px; }
@@ -347,6 +379,22 @@
             </div>
         </div>
     </header>
+
+    <div class="workspace-toolbar no-print" role="region" aria-label="บันทึก กู้คืน และรายงาน">
+        <div class="toolbar-field">
+            <label for="siteName" class="field-label">ชื่อไซต์หรือลูกค้า</label>
+            <input type="text" id="siteName" maxlength="120" placeholder="เช่น อาคาร A หรือชื่อลูกค้า"
+                class="min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm">
+        </div>
+        <button type="button" class="px-4 py-2 btn-primary text-white rounded-lg" onclick="exportToJSON()">บันทึกไฟล์</button>
+        <label class="import-control px-4 py-2 bg-green-600 text-white rounded-lg font-medium cursor-pointer">
+            โหลดไฟล์
+            <input type="file" id="importJsonFileToolbar" accept=".json" onchange="importFromJSON(event)" class="sr-only">
+        </label>
+        <button type="button" id="undoButton" class="px-4 py-2 bg-slate-200 text-slate-800 rounded-lg" onclick="undoLastDestructiveAction()" disabled>เลิกทำ</button>
+        <button type="button" class="px-4 py-2 bg-slate-700 text-white rounded-lg" onclick="printSiteReport()">พิมพ์หรือบันทึก PDF</button>
+        <p id="autosaveStatus" class="field-help" role="status" aria-live="polite"></p>
+    </div>
 
     <div class="dashboard-shell">
         <aside class="app-sidebar" aria-label="เมนูขั้นตอนการคำนวณ">
@@ -425,15 +473,40 @@
                     <p id="deviceGroupLimitNotice" class="field-help mt-2 text-amber-700 hidden" role="status" aria-live="polite"></p>
                 </div>
 
+                <div class="flex flex-wrap gap-2 mb-4">
+                    <button type="button" id="deviceViewCardsBtn" class="min-h-[44px] px-4 py-2 rounded-lg bg-primary-600 text-white" aria-pressed="true" onclick="setDeviceView('cards')">มุมมองการ์ด</button>
+                    <button type="button" id="deviceViewTableBtn" class="min-h-[44px] px-4 py-2 rounded-lg bg-slate-200 text-slate-800" aria-pressed="false" onclick="setDeviceView('table')">มุมมองตาราง</button>
+                </div>
+                <div id="bulkMoveBar" class="bulk-move-bar hidden">
+                    <div>
+                        <label for="bulkMoveGroupSelect" class="field-label">ย้ายอุปกรณ์ที่เลือกไปกลุ่ม</label>
+                        <select id="bulkMoveGroupSelect" class="min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg"></select>
+                    </div>
+                    <button type="button" class="min-h-[44px] px-4 py-2 btn-primary text-white rounded-lg" onclick="moveSelectedDevicesToGroup()">ย้ายรายการที่เลือก</button>
+                </div>
                 <div id="deviceList" class="space-y-4 mb-6">
                     <!-- Device cards will be added here -->
                 </div>
+                <div id="deviceTableView" class="device-table-wrap hidden mb-6"></div>
 
                 <button id="addDeviceBtn" onclick="addDevice()"
                     class="w-full py-3 border-2 border-dashed border-primary-300 text-primary-600 rounded-xl hover:bg-primary-50 transition-all font-medium flex items-center justify-center gap-2">
                     <span class="text-xl">+</span> เพิ่มอุปกรณ์
                 </button>
                 <p id="deviceLimitNotice" class="field-help mt-2 text-amber-700 hidden" role="status" aria-live="polite"></p>
+                <div class="mt-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
+                    <label for="pasteDevicesInput" class="field-label">วางแถวจาก Excel หรือสเปรดชีต</label>
+                    <p class="field-help mb-2">วางแถวจากสเปรดชีตโดยคั่นด้วยแท็บ หรือคั่นด้วยจุลภาคตามลำดับ ชื่อ, จำนวน, กำลังไฟ, หน่วย, ปลั๊ก, ชื่อกลุ่ม ชื่อที่มีจุลภาคต้องใส่เครื่องหมายคำพูด แถวที่ไม่ผ่านการตรวจจะถูกรายงานและไม่ถูกเพิ่ม</p>
+                    <textarea id="pasteDevicesInput" rows="4" class="w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm" placeholder="Router	1	120"></textarea>
+                    <div id="pasteTargetGroupWrap" class="mt-2 hidden">
+                        <label for="pasteTargetGroup" class="field-label">กลุ่มปลายทางของแถวที่ไม่ได้ระบุกลุ่ม</label>
+                        <select id="pasteTargetGroup" class="min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg"></select>
+                    </div>
+                    <button type="button" class="mt-2 min-h-[44px] px-4 py-2 btn-primary text-white rounded-lg" onclick="addPastedDevices()">เพิ่มจากแถวที่วาง</button>
+                    <p id="tablePlugError" class="field-error hidden" role="alert"></p>
+                    <div id="tableAddDeviceBar" class="hidden mt-3"></div>
+                    <p id="pasteDevicesStatus" class="field-help mt-2" role="status" aria-live="polite"></p>
+                </div>
 
                 <!-- Forecast Watt Section -->
                 <div class="enterprise-only mt-6 p-4 bg-amber-50 rounded-xl border border-amber-200">
@@ -457,6 +530,7 @@
                                 <p class="text-xs text-amber-500 mt-1">เลือก <strong>%</strong>
                                     เพื่อคำนวณเป็นเปอร์เซ็นต์จากโหลดปัจจุบัน หรือ <strong>W</strong> เพื่อใส่ค่า Watt
                                     โดยตรง</p>
+                                <p id="forecastShareNote" class="text-xs text-amber-700 mt-2 hidden">ถ้าบางกลุ่มกำหนด Forecast เอง กลุ่มนั้นไม่รับส่วนแบ่งจากค่าไซต์ Forecast แบบเปอร์เซ็นต์ของไซต์ใช้กับกลุ่มที่ยังไม่กำหนดเอง ส่วน Forecast แบบวัตต์ของไซต์จะแบ่งตามโหลดเฉพาะกลุ่มที่ยังใช้ค่าไซต์ โหลดรวมทั้งไซต์เท่ากับผลรวมโหลดอุปกรณ์บวก Forecast ที่แต่ละกลุ่มใช้จริง</p>
                             </div>
                         </div>
                         <!-- Forecast calculation preview -->
@@ -493,20 +567,6 @@
                 <p id="basicContextNote" class="basic-only field-help hidden" role="status"></p>
                 <p id="loadError" class="field-error hidden" role="alert"></p>
 
-                <!-- Import Section on Step 1 -->
-                <div class="enterprise-only mt-4 p-4 bg-green-50 border border-green-200 rounded-xl">
-                    <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <div class="text-green-700 text-sm">
-                            <span class="font-medium">มีข้อมูลที่บันทึกไว้?</span>
-                            <span class="text-green-600">โหลดไฟล์ JSON เพื่อนำเข้าข้อมูลเดิม</span>
-                        </div>
-                        <label
-                            class="import-control py-2 px-4 bg-gradient-to-r from-green-500 to-teal-500 text-white rounded-lg font-medium hover:from-green-600 hover:to-teal-600 transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap">
-                            Import JSON
-                            <input type="file" id="importJsonFile" name="importJsonFile" accept=".json" onchange="importFromJSON(event)" class="sr-only">
-                        </label>
-                    </div>
-                </div>
             </div>
 
             <!-- Step 2: Battery Calculator -->
@@ -637,6 +697,10 @@
                     คำนวณ Runtime และสร้างกราฟ
                 </button>
 
+                <div id="groupRuntimeChartControls" class="hidden mt-6">
+                    <label for="runtimeChartGroupSelect" class="field-label">เลือกกลุ่มเพื่อดูกราฟ Runtime</label>
+                    <select id="runtimeChartGroupSelect" class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl input-focus" onchange="selectedRuntimeGroupId = this.value; calculateRuntime()"></select>
+                </div>
                 <div id="groupRuntimeResults" class="hidden mt-6 space-y-4"></div>
 
                 <div id="runtimeResult" class="hidden mt-6 p-6 result-highlight rounded-xl">
@@ -647,7 +711,7 @@
                 </div>
 
                 <div id="chartContainer" class="hidden mt-8">
-                    <h3 class="text-lg font-semibold text-gray-700 mb-4">Runtime ตามระดับโหลด</h3>
+                    <h3 id="runtimeChartHeading" class="text-lg font-semibold text-gray-700 mb-4">Runtime ตามระดับโหลด</h3>
                     <p id="runtimeChartUnavailable" class="hidden field-help mb-3" role="status">กราฟยังไม่พร้อมใช้งาน แต่ดูค่าประมาณในตารางด้านล่างได้</p>
                     <div class="bg-white p-4 rounded-xl border border-gray-200">
                             <canvas id="runtimeChart" height="300" role="img" aria-label="กราฟกระจายแสดง Runtime โดยประมาณตามโหลดเป็นวัตต์" aria-describedby="runtimeEstimateNote"></canvas>
@@ -736,6 +800,18 @@
                         <p id="upsSpecCopyStatus" class="field-help" role="status" aria-live="polite"></p>
                     </div>
                 </section>
+                <div id="groupComparePanel" class="hidden bg-white border border-slate-200 p-4 rounded-xl mb-6">
+                    <h3 class="text-lg font-bold text-slate-800">เปรียบเทียบทุกกลุ่ม</h3>
+                    <p class="field-help mt-2">โหลด ขนาด UPS ที่แนะนำ แบตเตอรี่ และ Runtime ของแต่ละกลุ่ม</p>
+                    <div class="device-table-wrap mt-3">
+                        <table class="group-compare-table">
+                            <thead><tr><th>กลุ่ม</th><th>โหลด</th><th>VA คัดกรอง</th><th>แบตเตอรี่</th><th>Runtime</th></tr></thead>
+                            <tbody id="groupCompareBody"></tbody>
+                        </table>
+                    </div>
+                    <button type="button" id="copyAllGroupSpecsBtn" class="mt-3 min-h-[44px] px-5 py-2 btn-primary text-white rounded-lg" onclick="copyAllGroupSpecs()">คัดลอกสเปกทุกกลุ่ม</button>
+                    <p id="copyAllGroupSpecsStatus" class="field-help mt-2" role="status" aria-live="polite"></p>
+                </div>
                 <div id="groupUpsSpecPanels" class="hidden space-y-4 mb-6"></div>
 
                 <div class="enterprise-only bg-gray-50 border border-gray-200 p-4 rounded-xl mb-6">
@@ -743,22 +819,6 @@
                     <div id="summaryDeviceList" class="space-y-2 text-sm"></div>
                 </div>
 
-                <!-- Export Section -->
-                <div class="enterprise-only bg-slate-50 border border-slate-200 p-4 rounded-xl">
-                    <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
-                        <div class="text-purple-700 text-sm">
-                            <span class="font-medium">บันทึกข้อมูล</span>
-                            <span class="text-purple-600">บันทึกเป็นไฟล์ JSON เพื่อใช้ภายหลังหรือแชร์ให้คนอื่น</span>
-                        </div>
-                        <button onclick="exportToJSON()"
-                            class="py-2 px-6 bg-gradient-to-r from-purple-500 to-indigo-500 text-white rounded-lg font-medium hover:from-purple-600 hover:to-indigo-600 transition-all flex items-center gap-2 whitespace-nowrap">
-                            <svg aria-hidden="true" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14"></path>
-                            </svg>
-                            Export JSON
-                        </button>
-                    </div>
-                </div>
             </div>
 
             <!-- Navigation Buttons -->
@@ -781,6 +841,7 @@
     </div>
 
     <footer class="app-footer">UPS Picker · ผลลัพธ์เป็นค่าประมาณเพื่อช่วยวางแผนเบื้องต้น</footer>
+    <article id="printReport" aria-hidden="true"></article>
 
     <script src="./calculations.js"></script>
     <script src="./spec.js"></script>
@@ -804,6 +865,15 @@
         let groups = [];
         let groupIdCounter = 0;
         let runtimeChart = null;
+        let undoStack = [];
+        let restoringDraft = false;
+        let autosaveTimer = 0;
+        let deviceView = 'cards';
+        let selectedRuntimeGroupId = '';
+        let undoBaseline = '';
+        let undoRestoring = false;
+        let undoNotesSuspended = false;
+        let autosaveReady = false;
 
         // Calculated values storage
         let calculatedData = {
@@ -822,10 +892,11 @@
 
         // Initialize
         document.addEventListener('DOMContentLoaded', function () {
-            addDevice(); // Add first device
-            renderDeviceGroups();
-            setMode('basic');
-            showStep(currentStep);
+            const restored = restoreAutosavedDraft();
+            if (!restored) initializeCleanPage();
+            bindAutosave();
+            updateUndoButton();
+            autosaveReady = true;
         });
 
         window.addEventListener('resize', function () {
@@ -874,6 +945,7 @@
                 calculateRuntime();
             }
             if (currentStep === 4) updateSummary();
+            noteUserEdit();
         }
 
         function updateRuntimeSourceControls() {
@@ -1024,6 +1096,9 @@
             if (calculatedData.forecastWatt > 0) {
                 notes.push(`มี Forecast ${calculatedData.forecastWatt} W รวมอยู่ในโหลด`);
             }
+            if (groups.some(group => group.forecastValue !== undefined && group.forecastValue !== null && group.forecastValue !== '')) {
+                notes.push('มี Forecast รายกลุ่มที่ยังใช้ในโหมดพื้นฐาน');
+            }
             if (devices.some(device => device.unit === 'VA')) {
                 notes.push('มีโหลด VA ที่แปลงเป็น W ด้วย PF 0.8');
             }
@@ -1048,9 +1123,21 @@
         function updateDashboardMetrics() {
             document.getElementById('dashboardLoad').textContent = `${calculatedData.totalLoad} W`;
             if (groups.length) {
-                document.getElementById('dashboardRuntimeLabel').textContent = 'Runtime รายกลุ่ม';
-                document.getElementById('dashboardBattery').textContent = 'รายกลุ่ม';
-                document.getElementById('dashboardRuntime').textContent = 'รายกลุ่ม';
+                const grouped = currentGroupedBreakdown();
+                const specs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
+                const loaded = grouped.groups.filter(group => group.totalLoad > 0);
+                const ahValues = loaded.map(group => groupRequiredAh(group)).filter(value => Number.isFinite(value));
+                const runtimeRows = specs.filter(item => item.spec.status === 'ready' && Number.isFinite(item.spec.estimatedRuntimeMinutes));
+                const shortest = runtimeRows.reduce((best, item) => {
+                    if (!best || item.spec.estimatedRuntimeMinutes < best.spec.estimatedRuntimeMinutes) return item;
+                    return best;
+                }, null);
+                document.getElementById('dashboardRuntimeLabel').textContent = shortest
+                    ? `Runtime สั้นสุด · ${shortest.groupName}` : 'Runtime รายกลุ่ม';
+                document.getElementById('dashboardBattery').textContent = ahValues.length
+                    ? `${Math.min(...ahValues)}–${Math.max(...ahValues)} Ah` : '— Ah';
+                document.getElementById('dashboardRuntime').textContent = shortest
+                    ? `${formatRuntimeMinutes(shortest.spec.estimatedRuntimeMinutes)} นาที` : '— นาที';
                 return;
             }
             document.getElementById('dashboardRuntimeLabel').textContent = currentMode === 'enterprise' && runtimeSource === 'manufacturer'
@@ -1123,14 +1210,23 @@
             return '';
         }
 
+        function optionalNumberValue(value) {
+            return value === undefined || value === null || value === '' ? '' : String(value);
+        }
+
         function renderDeviceGroups() {
             const list = document.getElementById('deviceGroupList');
             if (!list) return;
+            const activeId = document.activeElement && document.activeElement.id;
+            const activeValue = document.activeElement && 'value' in document.activeElement
+                ? document.activeElement.value : null;
             list.replaceChildren();
             groups.forEach(group => {
                 const row = document.createElement('div');
-                row.className = 'flex flex-col sm:flex-row gap-3 items-end bg-white p-3 rounded-lg border border-gray-200';
+                row.className = 'flex flex-col gap-3 bg-white p-3 rounded-lg border border-gray-200';
                 row.dataset.groupId = group.id;
+                const top = document.createElement('div');
+                top.className = 'flex flex-col sm:flex-row gap-3 items-end';
                 const field = document.createElement('div');
                 field.className = 'flex-1';
                 const label = document.createElement('label');
@@ -1151,9 +1247,89 @@
                 remove.textContent = 'ลบกลุ่ม';
                 remove.setAttribute('aria-label', `ลบกลุ่ม ${group.name}`);
                 remove.addEventListener('click', () => removeDeviceGroup(group.id));
-                row.append(field, remove);
+                top.append(field, remove);
+                const overrides = document.createElement('div');
+                overrides.className = 'grid grid-cols-1 md:grid-cols-3 gap-3';
+                const backupWrap = document.createElement('div');
+                const backupLabel = document.createElement('label');
+                backupLabel.className = 'field-label';
+                backupLabel.htmlFor = `group-backup-${group.id}`;
+                backupLabel.textContent = 'เวลาสำรองของกลุ่มนี้ (นาที, ว่าง = ใช้ค่าไซต์)';
+                const backupInput = document.createElement('input');
+                backupInput.type = 'number';
+                backupInput.id = `group-backup-${group.id}`;
+                backupInput.min = '1';
+                backupInput.step = 'any';
+                backupInput.className = 'min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm';
+                backupInput.value = optionalNumberValue(group.backupTime);
+                backupInput.addEventListener('input', () => {
+                    group.backupTime = backupInput.value.trim() === '' ? undefined : backupInput.value;
+                    updateTotalLoad();
+                });
+                backupWrap.append(backupLabel, backupInput);
+                overrides.append(backupWrap);
+                const voltageWrap = document.createElement('div');
+                voltageWrap.className = 'enterprise-only';
+                const voltageLabel = document.createElement('label');
+                voltageLabel.className = 'field-label';
+                voltageLabel.htmlFor = `group-voltage-${group.id}`;
+                voltageLabel.textContent = 'แรงดันของกลุ่มนี้ (ว่าง = ใช้ค่าไซต์)';
+                const voltageSelect = document.createElement('select');
+                voltageSelect.id = `group-voltage-${group.id}`;
+                voltageSelect.className = 'min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm';
+                voltageSelect.innerHTML = '<option value="">ใช้ค่าไซต์</option><option value="12">12V</option><option value="24">24V</option><option value="48">48V</option>';
+                voltageSelect.value = group.voltage === undefined || group.voltage === null || group.voltage === '' ? '' : String(group.voltage);
+                voltageSelect.addEventListener('change', () => {
+                    group.voltage = voltageSelect.value === '' ? undefined : Number(voltageSelect.value);
+                    updateTotalLoad();
+                });
+                voltageWrap.append(voltageLabel, voltageSelect);
+                overrides.append(voltageWrap);
+                const forecastWrap = document.createElement('div');
+                forecastWrap.className = 'enterprise-only';
+                const forecastLabel = document.createElement('label');
+                forecastLabel.className = 'field-label';
+                forecastLabel.htmlFor = `group-forecast-${group.id}`;
+                forecastLabel.textContent = 'Forecast ของกลุ่มนี้ (ว่าง = ใช้ค่าไซต์)';
+                const forecastRow = document.createElement('div');
+                forecastRow.className = 'flex gap-2';
+                const forecastInput = document.createElement('input');
+                forecastInput.type = 'number';
+                forecastInput.id = `group-forecast-${group.id}`;
+                forecastInput.min = '0';
+                forecastInput.step = 'any';
+                forecastInput.className = 'min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus text-sm';
+                forecastInput.value = optionalNumberValue(group.forecastValue);
+                const forecastUnit = document.createElement('select');
+                forecastUnit.id = `group-forecast-unit-${group.id}`;
+                forecastUnit.className = 'min-h-[44px] px-2 py-2 border border-gray-300 rounded-lg text-sm';
+                forecastUnit.innerHTML = '<option value="%">%</option><option value="W">W</option>';
+                forecastUnit.value = group.forecastUnit === 'W' ? 'W' : '%';
+                const saveForecast = () => {
+                    if (forecastInput.value.trim() === '') {
+                        group.forecastValue = undefined;
+                        group.forecastUnit = undefined;
+                    } else {
+                        group.forecastValue = forecastInput.value;
+                        group.forecastUnit = forecastUnit.value === 'W' ? 'W' : '%';
+                    }
+                    updateTotalLoad();
+                };
+                forecastInput.addEventListener('input', saveForecast);
+                forecastUnit.addEventListener('change', saveForecast);
+                forecastRow.append(forecastInput, forecastUnit);
+                forecastWrap.append(forecastLabel, forecastRow);
+                overrides.append(forecastWrap);
+                row.append(top, overrides);
                 list.append(row);
             });
+            if (activeId) {
+                const restored = document.getElementById(activeId);
+                if (restored) {
+                    if (activeValue !== null && 'value' in restored) restored.value = activeValue;
+                    restored.focus();
+                }
+            }
             const limitNotice = document.getElementById('deviceGroupLimitNotice');
             if (limitNotice) {
                 const atLimit = groups.length >= UPScalculations.MAX_GROUPS;
@@ -1173,7 +1349,7 @@
             return `
                 <div class="device-group-field md:col-span-2 xl:col-span-2">
                     <label for="device-${deviceId}-group" class="block text-gray-600 text-sm mb-1">กลุ่ม UPS</label>
-                    <select id="device-${deviceId}-group" class="device-group min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus transition-all text-sm" onchange="updateTotalLoad()">
+                    <select id="device-${deviceId}-group" class="device-group min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus transition-all text-sm" onchange="layoutDeviceList(); updateTotalLoad()">
                         ${options.join('')}
                     </select>
                 </div>`;
@@ -1215,6 +1391,7 @@
                 input?.focus();
                 return;
             }
+            pushUndoSnapshot();
             const firstGroup = groups.length === 0;
             const group = createDeviceGroup(nextGroupId(), name, firstGroup && currentMode === 'enterprise'
                 && runtimeSource === 'manufacturer' && runtimeCurve
@@ -1226,9 +1403,11 @@
             renderDeviceGroups();
             syncDeviceGroupControls();
             if (firstGroup) assignAllDevicesToGroup(group.id);
+            layoutDeviceList();
             updateSiteScopeLabels();
             updateRuntimeSourceControls();
             updateTotalLoad();
+            rememberUndoBaseline();
             document.getElementById(`device-group-name-${group.id}`)?.focus();
         }
 
@@ -1252,6 +1431,7 @@
         function removeDeviceGroup(groupId) {
             const removed = groups.find(group => group.id === groupId);
             if (!removed) return;
+            pushUndoSnapshot();
             groups = groups.filter(group => group.id !== groupId);
             document.querySelectorAll('.device-card').forEach(card => {
                 const select = card.querySelector('.device-group');
@@ -1260,9 +1440,11 @@
             setDeviceGroupError('');
             renderDeviceGroups();
             syncDeviceGroupControls();
+            layoutDeviceList();
             updateSiteScopeLabels();
             updateRuntimeSourceControls();
             updateTotalLoad();
+            rememberUndoBaseline();
         }
 
         function devicesMissingGroupAssignment() {
@@ -1291,25 +1473,32 @@
                 runtimeBatteryAh: extras.runtimeBatteryAh === undefined ? null : extras.runtimeBatteryAh,
                 runtimeSource: runtimeSourceValue,
                 runtimeCurve: extras.runtimeCurve ? extras.runtimeCurve : null,
-                runtimeCurveDraft: extras.runtimeCurve ? {
+                runtimeCurveDraft: extras.runtimeCurveDraft || (extras.runtimeCurve ? {
                     model: extras.runtimeCurve.model || '',
                     batteryConfig: extras.runtimeCurve.batteryConfig || '',
                     source: extras.runtimeCurve.source || '',
                     conditions: extras.runtimeCurve.conditions || '',
-                } : { model: '', batteryConfig: '', source: '', conditions: '' },
-                runtimeCurveStatus: extras.runtimeCurve
+                } : { model: '', batteryConfig: '', source: '', conditions: '' }),
+                runtimeCurveStatus: extras.runtimeCurve && Array.isArray(extras.runtimeCurve.points) && extras.runtimeCurve.points.length
                     ? `โหลดแล้ว ${extras.runtimeCurve.points.length} จุด (${extras.runtimeCurve.points[0].loadW}–${extras.runtimeCurve.points[extras.runtimeCurve.points.length - 1].loadW} W)`
                     : 'ยังไม่ได้โหลดกราฟ Runtime ของกลุ่มนี้',
             };
         }
 
         function hydrateImportedGroups(importedGroups, siteSource, siteCurve) {
-            return (Array.isArray(importedGroups) ? importedGroups : []).map(group => createDeviceGroup(group.id, group.name, {
-                runtimeBatteryAh: group.runtimeBatteryAh === undefined ? null : group.runtimeBatteryAh,
-                runtimeSource: group.runtimeSource || (siteSource === 'manufacturer' && siteCurve ? 'manufacturer' : 'formula'),
-                runtimeCurve: group.runtimeCurve || (siteSource === 'manufacturer' && siteCurve && !group.runtimeSource
-                    ? siteCurve : group.runtimeCurve || null),
-            }));
+            return (Array.isArray(importedGroups) ? importedGroups : []).map(group => {
+                const hydrated = createDeviceGroup(group.id, group.name, {
+                    runtimeBatteryAh: group.runtimeBatteryAh === undefined ? null : group.runtimeBatteryAh,
+                    runtimeSource: group.runtimeSource || (siteSource === 'manufacturer' && siteCurve ? 'manufacturer' : 'formula'),
+                    runtimeCurve: group.runtimeCurve || (siteSource === 'manufacturer' && siteCurve && !group.runtimeSource
+                        ? siteCurve : group.runtimeCurve || null),
+                });
+                if (group.backupTime !== undefined) hydrated.backupTime = group.backupTime;
+                if (group.voltage !== undefined) hydrated.voltage = group.voltage;
+                if (group.forecastValue !== undefined) hydrated.forecastValue = group.forecastValue;
+                if (group.forecastUnit !== undefined) hydrated.forecastUnit = group.forecastUnit;
+                return hydrated;
+            });
         }
 
         function currentGroupedBreakdown() {
@@ -1319,6 +1508,19 @@
                 calculatedData.forecastValue,
                 calculatedData.forecastUnit || '%',
             );
+        }
+
+        function effectiveGroupSettings(group) {
+            const siteBackup = document.getElementById('backupTimeMin').value;
+            const siteVoltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
+            const siteEfficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
+            const backupTime = group && group.backupTime !== undefined && group.backupTime !== null && group.backupTime !== ''
+                ? group.backupTime : siteBackup;
+            const voltage = currentMode === 'basic'
+                ? 12
+                : (group && group.voltage !== undefined && group.voltage !== null && group.voltage !== ''
+                    ? group.voltage : siteVoltage);
+            return { backupTime, voltage, efficiency: siteEfficiency };
         }
 
         function groupRuntimeCurvePoints(group) {
@@ -1352,10 +1554,11 @@
                 siteLoadTotalCard.classList.toggle('enterprise-only', !grouped);
                 siteLoadTotalCard.classList.toggle('hidden', false);
             }
+            const chartControls = document.getElementById('groupRuntimeChartControls');
+            if (chartControls) chartControls.classList.toggle('hidden', !grouped);
             if (grouped) {
                 document.getElementById('batteryResult')?.classList.add('hidden');
                 document.getElementById('runtimeResult')?.classList.add('hidden');
-                document.getElementById('chartContainer')?.classList.add('hidden');
             }
         }
 
@@ -1462,7 +1665,7 @@
             updateTotalLoad();
         }
 
-        function addDevice() {
+        function addDevice(groupId = '') {
             if (document.querySelectorAll('.device-card').length >= UPScalculations.MAX_DEVICES) {
                 const notice = document.getElementById('deviceLimitNotice');
                 notice.textContent = `เพิ่มได้สูงสุด ${UPScalculations.MAX_DEVICES} รายการ เพื่อให้หน้าจอยังตอบสนองได้ดี`;
@@ -1471,6 +1674,7 @@
             }
             document.getElementById('deviceLimitNotice').classList.add('hidden');
             deviceIdCounter++;
+            const selectedGroupId = groupId || '';
             const deviceHtml = `
                 <div id="device-${deviceIdCounter}" class="device-card bg-gray-50 p-4 rounded-xl border border-gray-200" data-converted-from-va="false">
                 <div class="device-fields grid grid-cols-1 md:grid-cols-6 xl:grid-cols-12 gap-4 items-end">
@@ -1498,11 +1702,15 @@
                             <input type="number" id="device-${deviceIdCounter}-plugs" name="devicePlugs[]" placeholder="จำนวนรู" class="device-plugs min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus transition-all text-sm" min="1" step="1" value="1" oninput="handleTotalPlugsInput(this)">
                         </div>
                         <div class="md:col-span-2 xl:col-span-1">
+                            <button type="button" onclick="duplicateDevice(${deviceIdCounter})" aria-label="ทำสำเนารายการอุปกรณ์ ${deviceIdCounter}" class="w-full py-2 mb-2 bg-slate-200 text-slate-800 rounded-lg text-sm font-medium">
+                                สำเนา
+                            </button>
                             <button onclick="removeDevice(${deviceIdCounter})" aria-label="ลบรายการอุปกรณ์ ${deviceIdCounter}" class="w-full py-2 btn-danger text-white rounded-lg text-sm font-medium transition-all">
                                 ลบ
                             </button>
                         </div>
-                        ${deviceGroupSelectMarkup(deviceIdCounter, groups[0]?.id || '')}
+                        ${groups.length ? `<div class="md:col-span-1"><label class="block text-gray-600 text-sm mb-1">เลือก</label><input type="checkbox" class="device-select min-h-[44px]" aria-label="เลือกอุปกรณ์ ${deviceIdCounter}"></div>` : ''}
+                        ${deviceGroupSelectMarkup(deviceIdCounter, selectedGroupId)}
                     </div>
                     <p class="field-help mt-2">กำลังไฟและปลั๊กคิดต่อเครื่องและคูณตามจำนวนอุปกรณ์<span class="enterprise-only enterprise-inline">; ค่า VA แปลงเป็น W ด้วยสมมติฐาน PF 0.8</span></p>
                     ${plugGroupsMarkup(deviceIdCounter)}
@@ -1512,18 +1720,26 @@
             const card = document.getElementById(`device-${deviceIdCounter}`);
             initializePlugGroups(card);
             updateDeviceLoadLabel(card);
+            layoutDeviceList();
+            updateTotalLoad();
+            noteUserEdit();
         }
 
         function removeDevice(id) {
             const element = document.getElementById(`device-${id}`);
             if (element) {
+                pushUndoSnapshot();
                 const cards = [...document.querySelectorAll('.device-card')];
                 const cardIndex = cards.indexOf(element);
                 const nextCard = cards[cardIndex + 1] || cards[cardIndex - 1];
                 element.remove();
                 document.getElementById('deviceLimitNotice').classList.add('hidden');
-                updateTotalLoad();
-                (nextCard?.querySelector('.device-load') || document.getElementById('addDeviceBtn')).focus();
+                layoutDeviceList();
+            updateTotalLoad();
+            refreshDeviceTableIfVisible();
+            recalculateVisibleResults();
+            rememberUndoBaseline();
+            (nextCard?.querySelector('.device-load') || document.getElementById('addDeviceBtn')).focus();
             }
         }
 
@@ -1552,11 +1768,17 @@
             });
             const forecastValue = document.getElementById('forecastValue').value;
             const forecastUnit = calculatedData.forecastUnit || '%';
-            const breakdown = UPScalculations.calculateLoadBreakdown(enteredDevices, forecastValue, forecastUnit);
+            const groupedBreakdown = groups.length
+                ? UPScalculations.calculateGroupedLoadBreakdown(enteredDevices, groups, forecastValue, forecastUnit)
+                : null;
+            const breakdown = groupedBreakdown ? groupedBreakdown.site : UPScalculations.calculateLoadBreakdown(enteredDevices, forecastValue, forecastUnit);
+            const overrideIssue = groupOverrideIssue();
+            const shareNote = document.getElementById('forecastShareNote');
+            if (shareNote) shareNote.classList.toggle('hidden', !(groups.length && groups.some(group => group.forecastValue !== undefined && group.forecastValue !== '')));
             precisionInvalidTarget = breakdown.precisionInvalidTarget;
             invalidPlugIndex = breakdown.invalidPlugIndex;
             invalidQuantityIndex = breakdown.invalidQuantityIndex;
-            if (!breakdown.valid) {
+            if (!breakdown.valid || overrideIssue) {
                 loadInputValid = false;
                 devices = [];
                 calculatedData.deviceLoad = 0;
@@ -1566,7 +1788,7 @@
                 calculatedData.totalLoad = 0;
                 calculatedData.batteryAh = null;
                 calculatedData.runtime = null;
-                document.getElementById('loadError').textContent = 'ตรวจสอบจำนวนอุปกรณ์ กำลังไฟ Forecast และจำนวนรูปลั๊กว่าถูกต้องและมีความละเอียดเพียงพอ';
+                document.getElementById('loadError').textContent = overrideIssue || 'ตรวจสอบจำนวนอุปกรณ์ กำลังไฟ Forecast และจำนวนรูปลั๊กว่าถูกต้องและมีความละเอียดเพียงพอ';
                 document.getElementById('loadError').classList.remove('hidden');
                 document.getElementById('deviceLoadOnly').textContent = '— W';
                 document.getElementById('forecastLoadDisplay').textContent = '— W';
@@ -1629,6 +1851,10 @@
                 forecastPreview.classList.add('hidden');
             }
             if (currentStep === 4) updateSummary();
+            if (deviceView === 'table' && !document.getElementById('deviceTableView')?.contains(document.activeElement)) {
+                renderDeviceTable();
+            }
+            scheduleAutosave();
         }
 
         // Forecast Unit Toggle
@@ -1653,8 +1879,8 @@
             percentBtn.setAttribute('aria-pressed', String(unit === '%'));
             wattBtn.setAttribute('aria-pressed', String(unit === 'W'));
 
-            // Recalculate
             updateTotalLoad();
+            noteUserEdit();
         }
 
         // Battery Calculator
@@ -1718,15 +1944,12 @@
         }
 
         function groupedBatteryReady() {
+            if (groupOverrideIssue()) return false;
             if (!groups.length) return Number.isFinite(calculatedData.batteryAh);
             const grouped = currentGroupedBreakdown();
             if (!grouped.site.valid) return false;
-            const timeMin = document.getElementById('backupTimeMin').value;
-            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
-            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
             const loaded = grouped.groups.filter(group => group.totalLoad > 0);
-            return loaded.length > 0 && loaded.every(group =>
-                Number.isFinite(UPScalculations.calculateBatteryAh(group.totalLoad, timeMin, voltage, efficiency)));
+            return loaded.length > 0 && loaded.every(group => Number.isFinite(groupRequiredAh(group)));
         }
 
         function renderGroupBatteryResults() {
@@ -1739,10 +1962,8 @@
             }
             container.classList.remove('hidden');
             const grouped = currentGroupedBreakdown();
-            const timeMin = document.getElementById('backupTimeMin').value;
-            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
-            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
             grouped.groups.forEach(group => {
+                const settings = effectiveGroupSettings(groups.find(item => item.id === group.id));
                 const card = document.createElement('section');
                 card.className = 'p-4 bg-white border border-slate-200 rounded-xl';
                 const heading = document.createElement('h3');
@@ -1751,12 +1972,12 @@
                 const load = document.createElement('p');
                 load.className = 'field-help mt-2';
                 load.textContent = group.totalLoad > 0
-                    ? `โหลดกลุ่ม ${group.totalLoad} W`
+                    ? `โหลดกลุ่ม ${group.totalLoad} W · ${settings.backupTime} นาที · ${settings.voltage} V`
                     : 'ยังไม่มีโหลดในกลุ่มนี้';
                 const ah = document.createElement('p');
                 ah.className = 'text-2xl font-bold text-amber-600 mt-2';
                 if (group.totalLoad > 0) {
-                    const batteryAh = UPScalculations.calculateBatteryAh(group.totalLoad, timeMin, voltage, efficiency);
+                    const batteryAh = groupRequiredAh(group);
                     ah.textContent = Number.isFinite(batteryAh) ? `${batteryAh} Ah` : 'คำนวณ Ah ของกลุ่มนี้ไม่ได้';
                 } else {
                     ah.textContent = '— Ah';
@@ -1773,9 +1994,11 @@
         function calculateRuntime() {
             if (groups.length) {
                 renderGroupRuntimeResults();
+                renderSelectedGroupRuntimeChart();
                 calculatedData.runtime = null;
                 updateDashboardMetrics();
                 if (currentStep === 4) updateSummary();
+                scheduleAutosave();
                 return;
             }
             const capacityInput = document.getElementById('runtimeBatteryAh').value;
@@ -1825,9 +2048,10 @@
             generateChart(batteryAh, voltage, efficiency, useManufacturerCurve);
         }
 
-        function generateChart(batteryAh, voltage, efficiency, useManufacturerCurve = false) {
-            const curve = useManufacturerCurve && runtimeCurve
-                ? UPScalculations.buildManufacturerRuntimeCurve(runtimeCurve.points, calculatedData.totalLoad)
+        function generateChart(batteryAh, voltage, efficiency, useManufacturerCurve = false, group = null) {
+            const curveSource = group && group.runtimeCurve ? group.runtimeCurve : runtimeCurve;
+            const curve = useManufacturerCurve && curveSource
+                ? UPScalculations.buildManufacturerRuntimeCurve(curveSource.points, calculatedData.totalLoad)
                 : UPScalculations.buildRuntimeCurve(batteryAh, voltage, efficiency, calculatedData.totalLoad);
             const validPowerLevels = curve.map(point => point.loadW);
             const dataPoints = curve.map(point => point.runtimeMinutes);
@@ -1844,12 +2068,14 @@
                 tableBody.appendChild(row);
             });
 
-            const sourceNote = useManufacturerCurve && runtimeCurve
-                ? `กราฟที่นำเข้า ${runtimeCurve.model} · ${runtimeCurve.batteryConfig} · อ้างอิงที่ผู้ใช้ระบุ: ${runtimeCurve.source}${runtimeCurve.conditions ? ` · เงื่อนไข: ${runtimeCurve.conditions}` : ''} (แทรกเชิงเส้นเฉพาะระหว่างจุด; กราฟใช้ค่าก่อนปัด จึงอาจละเอียดกว่าตัวเลขสรุป)`
+            const sourceNote = useManufacturerCurve && curveSource
+                ? `กราฟที่นำเข้า ${curveSource.model} · ${curveSource.batteryConfig} · อ้างอิงที่ผู้ใช้ระบุ: ${curveSource.source}${curveSource.conditions ? ` · เงื่อนไข: ${curveSource.conditions}` : ''} (แทรกเชิงเส้นเฉพาะระหว่างจุด; กราฟใช้ค่าก่อนปัด จึงอาจละเอียดกว่าตัวเลขสรุป)`
                 : 'กราฟนี้เป็นค่าประมาณจากสูตร Ah แบบเชิงเส้น ไม่ใช่กราฟทดสอบของ UPS รุ่นใดรุ่นหนึ่ง โหมดพื้นฐานใช้ค่าเริ่มต้น 12 V และประสิทธิภาพ 85% สำหรับยืนยันการใช้งานจริงให้เทียบกราฟ Runtime จากผู้ผลิตตามรุ่นและชุดแบตเตอรี่';
             document.getElementById('runtimeEstimateNote').textContent = sourceNote;
-            document.getElementById('runtimeChart').setAttribute('aria-label', useManufacturerCurve
-                ? `กราฟ Runtime ที่นำเข้า ${runtimeCurve.model} ตามโหลดเป็นวัตต์`
+            const chartHeading = document.getElementById('runtimeChartHeading');
+            if (chartHeading) chartHeading.textContent = group ? `Runtime ตามระดับโหลด · ${group.name}` : 'Runtime ตามระดับโหลด';
+            document.getElementById('runtimeChart').setAttribute('aria-label', useManufacturerCurve && curveSource
+                ? `กราฟ Runtime ที่นำเข้า ${curveSource.model} ตามโหลดเป็นวัตต์`
                 : 'กราฟกระจายแสดง Runtime โดยประมาณตามโหลดเป็นวัตต์');
             document.getElementById('runtimeTableValueHeading').textContent = useManufacturerCurve
                 ? 'Runtime จากกราฟที่นำเข้า (นาที)' : 'Runtime โดยประมาณ (นาที)';
@@ -2063,6 +2289,7 @@
                 })),
                 forecastValue: calculatedData.forecastValue,
                 forecastUnit: calculatedData.forecastUnit || '%',
+                mode: currentMode,
                 backupTimeMin: Number.isFinite(backupTimeMin) ? backupTimeMin : site.backupTimeMin,
                 voltage: Number.isFinite(voltage) ? voltage : site.voltage,
                 efficiency: Number.isFinite(efficiency) ? efficiency : site.efficiency,
@@ -2074,11 +2301,11 @@
         }
 
         function groupRequiredAh(groupBreakdown) {
-            const timeMin = document.getElementById('backupTimeMin').value;
-            const voltage = currentMode === 'basic' ? 12 : document.getElementById('batteryVoltage').value;
-            const efficiency = currentMode === 'basic' ? 85 : document.getElementById('upsEfficiency').value;
             if (!groupBreakdown || !(groupBreakdown.totalLoad > 0)) return null;
-            return UPScalculations.calculateBatteryAh(groupBreakdown.totalLoad, timeMin, voltage, efficiency);
+            const settings = effectiveGroupSettings(groups.find(item => item.id === groupBreakdown.id));
+            return UPScalculations.calculateBatteryAh(
+                groupBreakdown.totalLoad, settings.backupTime, settings.voltage, settings.efficiency,
+            );
         }
 
         function handleGroupRuntimeBatteryInput(groupId, value) {
@@ -2195,11 +2422,25 @@
             const groupedSpecs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
             const voltage = currentMode === 'basic' ? 12 : document.getElementById('runtimeVoltage').value;
             const efficiency = currentMode === 'basic' ? 85 : document.getElementById('runtimeEfficiency').value;
+            const chartSelect = document.getElementById('runtimeChartGroupSelect');
+            if (chartSelect) {
+                const previous = selectedRuntimeGroupId || chartSelect.value;
+                chartSelect.replaceChildren();
+                groups.forEach(group => {
+                    const option = document.createElement('option');
+                    option.value = group.id;
+                    option.textContent = group.name;
+                    chartSelect.append(option);
+                });
+                selectedRuntimeGroupId = groups.some(group => group.id === previous) ? previous : (groups[0]?.id || '');
+                chartSelect.value = selectedRuntimeGroupId;
+            }
             grouped.groups.forEach(groupBreakdown => {
                 const group = groups.find(item => item.id === groupBreakdown.id);
                 if (!group) return;
                 const spec = groupedSpecs.find(item => item.groupId === group.id)?.spec;
                 const requiredAh = groupRequiredAh(groupBreakdown);
+                const settings = effectiveGroupSettings(group);
                 const card = document.createElement('section');
                 card.className = 'p-4 bg-white border border-slate-200 rounded-xl';
                 card.dataset.groupId = group.id;
@@ -2309,7 +2550,7 @@
                     ahHelp.className = 'field-help mt-1';
                     ahHelp.textContent = group.runtimeBatteryAh === null || group.runtimeBatteryAh === undefined
                         ? 'ค่าอัตโนมัติจาก Ah ที่กลุ่มนี้ต้องการ แก้ได้โดยไม่กระทบกลุ่มอื่น'
-                        : `คำนวณ Runtime จาก ${group.runtimeBatteryAh} Ah · ${voltage} V · ประสิทธิภาพ ${efficiency}%`;
+                        : `คำนวณ Runtime จาก ${group.runtimeBatteryAh} Ah · ${settings.voltage} V · ประสิทธิภาพ ${settings.efficiency}%`;
                     card.append(ahLabel, ahInput, ahHelp);
                 }
 
@@ -2496,7 +2737,9 @@
             document.getElementById('recommendations').innerHTML = recommendations.map(r => `<li>${r}</li>`).join('');
             updateSiteScopeLabels();
             renderUpsSearchSpec();
+            renderGroupCompareTable();
             updateDashboardMetrics();
+            scheduleAutosave();
         }
 
         // Navigation
@@ -2718,6 +2961,7 @@
             }
 
             updateStepIndicators();
+            updateUndoButton();
             if (moveFocus) document.getElementById(`step${step}-heading`).focus();
         }
 
@@ -2731,82 +2975,93 @@
         }
 
         function restart() {
-            runtimeCurveImportVersion++;
-            jsonImportVersion++;
-            currentStep = 1;
-            loadInputValid = true;
-            precisionInvalidTarget = null;
-            invalidPlugIndex = null;
-            invalidQuantityIndex = null;
-            runtimeBatteryWasAutoFilled = false;
-            runtimeSource = 'formula';
-            runtimeCurve = null;
-            runtimeCurvePoints = [];
-            enterpriseBatterySettings = { voltage: 12, efficiency: 85 };
-            devices = [];
-            groups = [];
-            groupIdCounter = 0;
-            calculatedData = {
-                totalLoad: 0,
-                deviceLoad: 0,
-                forecastValue: 0,
-                forecastUnit: '%',
-                forecastWatt: 0,
-                batteryAh: 0,
-                voltage: 12,
-                efficiency: 85,
-                backupTime: 60,
-                runtime: null
-            };
+            pushUndoSnapshot();
+            undoNotesSuspended = true;
+            try {
+                runtimeCurveImportVersion++;
+                jsonImportVersion++;
+                currentStep = 1;
+                loadInputValid = true;
+                precisionInvalidTarget = null;
+                invalidPlugIndex = null;
+                invalidQuantityIndex = null;
+                runtimeBatteryWasAutoFilled = false;
+                runtimeSource = 'formula';
+                runtimeCurve = null;
+                runtimeCurvePoints = [];
+                enterpriseBatterySettings = { voltage: 12, efficiency: 85 };
+                devices = [];
+                groups = [];
+                groupIdCounter = 0;
+                calculatedData = {
+                    totalLoad: 0,
+                    deviceLoad: 0,
+                    forecastValue: 0,
+                    forecastUnit: '%',
+                    forecastWatt: 0,
+                    batteryAh: 0,
+                    voltage: 12,
+                    efficiency: 85,
+                    backupTime: 60,
+                    runtime: null
+                };
 
-            // Clear device list
-            document.getElementById('deviceList').innerHTML = '';
-            document.getElementById('newDeviceGroupName').value = '';
-            setDeviceGroupError('');
-            renderDeviceGroups();
-            addDevice();
-            updateSiteScopeLabels();
-            document.getElementById('groupBatteryResults')?.replaceChildren();
-            document.getElementById('groupRuntimeResults')?.replaceChildren();
-            document.getElementById('upsSpecPanel').classList.remove('hidden');
-            document.getElementById('groupUpsSpecPanels').classList.add('hidden');
-            document.getElementById('groupUpsSpecPanels').replaceChildren();
+                // Clear device list
+                document.getElementById('deviceList').innerHTML = '';
+                document.getElementById('newDeviceGroupName').value = '';
+                setDeviceGroupError('');
+                renderDeviceGroups();
+                addDevice();
+                layoutDeviceList();
+                updateSiteScopeLabels();
+                document.getElementById('groupBatteryResults')?.replaceChildren();
+                document.getElementById('groupRuntimeResults')?.replaceChildren();
+                document.getElementById('upsSpecPanel').classList.remove('hidden');
+                document.getElementById('groupUpsSpecPanels').classList.add('hidden');
+                document.getElementById('groupUpsSpecPanels').replaceChildren();
 
-            // Reset displays
-            document.getElementById('totalLoad').textContent = '0 W';
-            document.getElementById('deviceLoadOnly').textContent = '0 W';
-            document.getElementById('forecastLoadDisplay').textContent = '0 W';
-            document.getElementById('forecastRowDisplay').classList.add('hidden');
-            document.getElementById('forecastPreview').classList.add('hidden');
-            document.getElementById('batteryResult').classList.add('hidden');
-            document.getElementById('runtimeResult').classList.add('hidden');
-            document.getElementById('chartContainer').classList.add('hidden');
-            document.getElementById('runtimeBatteryAh').value = '';
-            document.getElementById('runtimeCurveModel').value = '';
-            document.getElementById('runtimeCurveBatteryConfig').value = '';
-            document.getElementById('runtimeCurveSource').value = '';
-            document.getElementById('runtimeCurveConditions').value = '';
-            document.getElementById('runtimeCurveFile').value = '';
-            document.getElementById('runtimeCurveStatus').textContent = 'ยังไม่ได้โหลดกราฟ Runtime';
-            document.getElementById('runtimeDataTable').replaceChildren();
-            if (runtimeChart) {
-                runtimeChart.destroy();
-                runtimeChart = null;
+                // Reset displays
+                document.getElementById('totalLoad').textContent = '0 W';
+                document.getElementById('deviceLoadOnly').textContent = '0 W';
+                document.getElementById('forecastLoadDisplay').textContent = '0 W';
+                document.getElementById('forecastRowDisplay').classList.add('hidden');
+                document.getElementById('forecastPreview').classList.add('hidden');
+                document.getElementById('batteryResult').classList.add('hidden');
+                document.getElementById('runtimeResult').classList.add('hidden');
+                document.getElementById('chartContainer').classList.add('hidden');
+                document.getElementById('runtimeBatteryAh').value = '';
+                document.getElementById('runtimeCurveModel').value = '';
+                document.getElementById('runtimeCurveBatteryConfig').value = '';
+                document.getElementById('runtimeCurveSource').value = '';
+                document.getElementById('runtimeCurveConditions').value = '';
+                document.getElementById('runtimeCurveFile').value = '';
+                document.getElementById('runtimeCurveStatus').textContent = 'ยังไม่ได้โหลดกราฟ Runtime';
+                document.getElementById('runtimeDataTable').replaceChildren();
+                if (runtimeChart) {
+                    runtimeChart.destroy();
+                    runtimeChart = null;
+                }
+
+                // Reset inputs
+                document.getElementById('forecastValue').value = '';
+                document.getElementById('backupTimeMin').value = 60;
+                document.getElementById('batteryVoltage').value = 12;
+                document.getElementById('upsEfficiency').value = 85;
+                updateDashboardMetrics();
+
+                // Reset forecast unit toggle to default (%)
+                setForecastUnit('%');
+                updateRuntimeSourceControls();
+
+                const siteName = document.getElementById('siteName');
+                if (siteName) siteName.value = '';
+                showStep(1);
+                document.querySelector('.device-load')?.focus();
+                rememberUndoBaseline();
+                scheduleAutosave();
+            } finally {
+                undoNotesSuspended = false;
             }
-
-            // Reset inputs
-            document.getElementById('forecastValue').value = '';
-            document.getElementById('backupTimeMin').value = 60;
-            document.getElementById('batteryVoltage').value = 12;
-            document.getElementById('upsEfficiency').value = 85;
-            updateDashboardMetrics();
-
-            // Reset forecast unit toggle to default (%)
-            setForecastUnit('%');
-            updateRuntimeSourceControls();
-
-            showStep(1);
-            document.querySelector('.device-load')?.focus();
         }
 
         // Export to JSON
@@ -2825,6 +3080,7 @@
 
             const exportData = UPScalculations.buildExportData({
                 mode: currentMode,
+                siteName: document.getElementById('siteName')?.value || '',
                 devices,
                 groups,
                 calculatedData,
@@ -2935,6 +3191,11 @@
                     const importData = UPScalculations.parseImportJson(String(e.target.result || ''));
                     // Validate the complete payload before changing application state or DOM.
                     const normalized = UPScalculations.normalizeImportData(importData);
+                    if (hasExistingWork() && !window.confirm('นำเข้าไฟล์นี้จะแทนที่งานปัจจุบัน กดเลิกทำได้หลังนำเข้า')) {
+                        return;
+                    }
+                    pushUndoSnapshot();
+                    undoNotesSuspended = true;
                     runtimeCurveImportVersion++;
                     currentStep = 1;
                     devices = normalized.devices;
@@ -2957,6 +3218,8 @@
                         runtime: null,
                     };
                     enterpriseBatterySettings = { voltage: normalized.settings.voltage, efficiency: normalized.settings.efficiency };
+                    const siteNameField = document.getElementById('siteName');
+                    if (siteNameField) siteNameField.value = normalized.siteName || '';
                     if (importedMode === 'enterprise') {
                         document.getElementById('batteryVoltage').value = normalized.settings.voltage;
                         document.getElementById('upsEfficiency').value = normalized.settings.efficiency;
@@ -2982,6 +3245,7 @@
                     renderDeviceGroups();
                     updateSiteScopeLabels();
                     deviceIdCounter = 0;
+                    layoutDeviceList();
 
                     devices.forEach(device => {
                         deviceIdCounter++;
@@ -3012,10 +3276,14 @@
                                         <input type="number" id="device-${deviceIdCounter}-plugs" name="devicePlugs[]" value="${escapeHtml(device.plugs)}" class="device-plugs min-h-[44px] w-full px-3 py-2 border border-gray-300 rounded-lg input-focus transition-all text-sm" min="1" step="1" oninput="handleTotalPlugsInput(this)">
                                     </div>
                                     <div class="md:col-span-2 xl:col-span-1">
+                                        <button type="button" onclick="duplicateDevice(${deviceIdCounter})" aria-label="ทำสำเนารายการอุปกรณ์ ${deviceIdCounter}" class="w-full py-2 mb-2 bg-slate-200 text-slate-800 rounded-lg text-sm font-medium">
+                                            สำเนา
+                                        </button>
                                         <button onclick="removeDevice(${deviceIdCounter})" aria-label="ลบรายการอุปกรณ์ ${deviceIdCounter}" class="w-full py-2 btn-danger text-white rounded-lg text-sm font-medium transition-all">
                                             ลบ
                                         </button>
                                     </div>
+                                    ${groups.length ? `<div class="md:col-span-1"><label class="block text-gray-600 text-sm mb-1">เลือก</label><input type="checkbox" class="device-select min-h-[44px]" aria-label="เลือกอุปกรณ์ ${deviceIdCounter}"></div>` : ''}
                                     ${deviceGroupSelectMarkup(deviceIdCounter, device.groupId || '')}
                                 </div>
                                 <p class="field-help mt-2">กำลังไฟและปลั๊กคิดต่อเครื่องและคูณตามจำนวนอุปกรณ์<span class="enterprise-only enterprise-inline">; ค่า VA แปลงเป็น W ด้วยสมมติฐาน PF 0.8</span></p>
@@ -3037,6 +3305,7 @@
                     document.getElementById('forecastValue').value = normalized.forecast.value || '';
                     setForecastUnit(normalized.forecast.unit);
 
+                    layoutDeviceList();
                     // Recalculate total load from DOM (not from cached data)
                     updateTotalLoad();
 
@@ -3048,8 +3317,11 @@
                     // Go to step 1 to review
                     currentStep = 1;
                     showStep(1, true);
+                    rememberUndoBaseline();
+                    undoNotesSuspended = false;
 
                 } catch (error) {
+                    undoNotesSuspended = false;
                     const reason = error instanceof SyntaxError
                         ? 'รูปแบบ JSON ไม่ถูกต้อง'
                         : error.name === 'InvalidImportDataError' ? error.message : 'ตรวจสอบไฟล์ JSON';
@@ -3065,6 +3337,757 @@
             };
             reader.readAsText(file);
             event.target.value = '';
+            scheduleAutosave();
+        }
+
+        function initializeCleanPage() {
+            restoringDraft = false;
+            document.getElementById('deviceList').innerHTML = '';
+            groups = [];
+            deviceIdCounter = 0;
+            addDevice();
+            renderDeviceGroups();
+            setMode('basic');
+            showStep(1);
+            const status = document.getElementById('autosaveStatus');
+            if (status) status.textContent = '';
+        }
+
+        function groupOverrideIssue() {
+            for (const group of groups) {
+                if (group.backupTime !== undefined && group.backupTime !== null && group.backupTime !== '') {
+                    const backupTime = Number(group.backupTime);
+                    if (!Number.isFinite(backupTime) || backupTime < 1) {
+                        return `เวลาสำรองของกลุ่ม ${group.name} ต้องไม่น้อยกว่า 1 นาที`;
+                    }
+                }
+                if (currentMode === 'enterprise' && group.voltage !== undefined && group.voltage !== null && group.voltage !== '') {
+                    if (![12, 24, 48].includes(Number(group.voltage))) {
+                        return `แรงดันของกลุ่ม ${group.name} ต้องเป็น 12, 24 หรือ 48 V`;
+                    }
+                }
+                if (group.forecastValue !== undefined && group.forecastValue !== null && group.forecastValue !== '') {
+                    const forecast = Number(group.forecastValue);
+                    if (!Number.isFinite(forecast) || forecast < 0) {
+                        return `Forecast ของกลุ่ม ${group.name} ต้องไม่ติดลบ`;
+                    }
+                }
+            }
+            return '';
+        }
+
+        function refreshDeviceTableIfVisible() {
+            if (deviceView === 'table') renderDeviceTable();
+            const tableError = document.getElementById('tablePlugError');
+            if (!tableError) return;
+            const plugError = [...document.querySelectorAll('.device-plug-error')].find(item => item.textContent);
+            tableError.textContent = plugError ? plugError.textContent : '';
+            tableError.classList.toggle('hidden', !plugError || deviceView !== 'table');
+        }
+
+        function recalculateVisibleResults() {
+            if (!loadInputValid || !(calculatedData.totalLoad > 0)) return;
+            if (currentStep >= 2) calculateBatteryAh();
+            if (currentStep >= 3) {
+                if (runtimeBatteryWasAutoFilled) {
+                    const runtimeBattery = document.getElementById('runtimeBatteryAh');
+                    if (runtimeBattery) runtimeBattery.value = '';
+                }
+                calculateRuntime();
+            }
+        }
+
+        function draftFingerprint() {
+            const draft = captureDraft();
+            delete draft.currentStep;
+            delete draft.deviceView;
+            delete draft.selectedRuntimeGroupId;
+            if (draft.settings && (draft.runtimeBatteryWasAutoFilled || draft.settings.runtimeBatteryAh === '')) {
+                delete draft.settings.runtimeBatteryAh;
+            }
+            delete draft.runtimeBatteryWasAutoFilled;
+            draft.groups = (draft.groups || []).map(group => ({
+                id: group.id,
+                name: group.name,
+                backupTime: group.backupTime,
+                voltage: group.voltage,
+                forecastValue: group.forecastValue,
+                forecastUnit: group.forecastUnit,
+                runtimeBatteryAh: group.runtimeBatteryAh,
+                runtimeSource: group.runtimeSource,
+                runtimeCurve: group.runtimeCurve,
+                runtimeCurveDraft: group.runtimeCurveDraft,
+            }));
+            return JSON.stringify(draft);
+        }
+
+        function hasExistingWork() {
+            return [...document.querySelectorAll('.device-card')].some(card =>
+                (card.querySelector('.device-name')?.value || '').trim()
+                || (card.querySelector('.device-load')?.value || '').trim())
+                || groups.length > 0
+                || Boolean((document.getElementById('siteName')?.value || '').trim());
+        }
+
+        function captureDraft() {
+            return {
+                kind: 'ups-picker-draft',
+                currentStep,
+                currentMode,
+                siteName: document.getElementById('siteName')?.value || '',
+                deviceView,
+                selectedRuntimeGroupId,
+                devices: [...document.querySelectorAll('.device-card')].map(card => ({
+                    name: card.querySelector('.device-name')?.value ?? '',
+                    quantity: card.querySelector('.device-quantity')?.value ?? '',
+                    load: card.querySelector('.device-load')?.value ?? '',
+                    unit: card.querySelector('.device-unit')?.value ?? 'W',
+                    plugs: card.querySelector('.device-plugs')?.value ?? '',
+                    groupId: card.querySelector('.device-group')?.value ?? '',
+                    plugGroups: [...card.querySelectorAll('.device-plug-group')].map(input => ({
+                        connector: input.dataset.connector || null,
+                        count: input.value,
+                    })),
+                    convertedFromVa: card.dataset.convertedFromVa || 'false',
+                })),
+                groups: groups.map(group => ({
+                    ...group,
+                    runtimeCurve: group.runtimeCurve,
+                    runtimeCurveDraft: group.runtimeCurveDraft,
+                })),
+                settings: {
+                    backupTime: document.getElementById('backupTimeMin')?.value ?? '60',
+                    voltage: document.getElementById('batteryVoltage')?.value ?? '12',
+                    efficiency: document.getElementById('upsEfficiency')?.value ?? '85',
+                    runtimeBatteryAh: document.getElementById('runtimeBatteryAh')?.value ?? '',
+                    forecastValue: document.getElementById('forecastValue')?.value ?? '',
+                    forecastUnit: calculatedData.forecastUnit || '%',
+                },
+                runtimeSource,
+                runtimeCurve,
+                runtimeCurveDraft: {
+                    model: document.getElementById('runtimeCurveModel')?.value || '',
+                    batteryConfig: document.getElementById('runtimeCurveBatteryConfig')?.value || '',
+                    source: document.getElementById('runtimeCurveSource')?.value || '',
+                    conditions: document.getElementById('runtimeCurveConditions')?.value || '',
+                },
+                runtimeBatteryWasAutoFilled,
+                enterpriseBatterySettings,
+                newGroupName: document.getElementById('newDeviceGroupName')?.value || '',
+                pasteText: document.getElementById('pasteDevicesInput')?.value || '',
+            };
+        }
+
+        function persistDraft(draft) {
+            try {
+                localStorage.setItem(UPScalculations.DRAFT_STORAGE_KEY, JSON.stringify(draft));
+                const status = document.getElementById('autosaveStatus');
+                if (status && autosaveReady) status.textContent = 'บันทึกอัตโนมัติแล้ว';
+            } catch (_) {
+                const status = document.getElementById('autosaveStatus');
+                if (status) status.textContent = 'บันทึกอัตโนมัติในเบราว์เซอร์ไม่ได้';
+            }
+        }
+
+        function scheduleAutosave() {
+            if (restoringDraft || !autosaveReady) return;
+            clearTimeout(autosaveTimer);
+            autosaveTimer = setTimeout(() => persistDraft(captureDraft()), 250);
+        }
+
+
+        function bindAutosave() {
+            document.addEventListener('input', () => { noteUserEdit(); scheduleAutosave(); });
+            document.addEventListener('change', () => { noteUserEdit(); scheduleAutosave(); });
+        }
+
+        function restoreAutosavedDraft() {
+            let raw = null;
+            try {
+                raw = localStorage.getItem(UPScalculations.DRAFT_STORAGE_KEY);
+            } catch (_) {
+                return false;
+            }
+            const draft = UPScalculations.parseDraftJson(raw);
+            if (!draft) {
+                try { localStorage.removeItem(UPScalculations.DRAFT_STORAGE_KEY); } catch (_) {}
+                return false;
+            }
+            try {
+                restoreDraft(draft);
+                return true;
+            } catch (_) {
+                restoringDraft = false;
+                return false;
+            }
+        }
+
+        function restoreDraft(draft) {
+            restoringDraft = true;
+            currentMode = draft.currentMode === 'enterprise' ? 'enterprise' : 'basic';
+            currentStep = [1, 2, 3, 4].includes(draft.currentStep) ? draft.currentStep : 1;
+            deviceView = draft.deviceView === 'table' ? 'table' : 'cards';
+            selectedRuntimeGroupId = draft.selectedRuntimeGroupId || '';
+            groups = Array.isArray(draft.groups)
+                ? draft.groups.filter(group => group && typeof group.id === 'string' && typeof group.name === 'string')
+                    .map(group => createDeviceGroup(group.id, group.name, group))
+                : [];
+            groups.forEach((group, index) => {
+                const source = draft.groups[index] || {};
+                if (source.backupTime !== undefined) group.backupTime = source.backupTime;
+                if (source.voltage !== undefined) group.voltage = source.voltage;
+                if (source.forecastValue !== undefined) group.forecastValue = source.forecastValue;
+                if (source.forecastUnit !== undefined) group.forecastUnit = source.forecastUnit;
+                if (source.runtimeCurveDraft) group.runtimeCurveDraft = source.runtimeCurveDraft;
+            });
+            groupIdCounter = 0;
+            syncGroupIdCounter();
+            runtimeSource = draft.runtimeSource === 'manufacturer' ? 'manufacturer' : 'formula';
+            runtimeCurve = draft.runtimeCurve || null;
+            runtimeCurvePoints = runtimeCurve && Array.isArray(runtimeCurve.points) ? runtimeCurve.points : [];
+            runtimeBatteryWasAutoFilled = Boolean(draft.runtimeBatteryWasAutoFilled);
+            enterpriseBatterySettings = draft.enterpriseBatterySettings || { voltage: 12, efficiency: 85 };
+            const siteName = document.getElementById('siteName');
+            if (siteName) siteName.value = draft.siteName || '';
+            document.getElementById('backupTimeMin').value = draft.settings?.backupTime ?? 60;
+            document.getElementById('batteryVoltage').value = draft.settings?.voltage ?? 12;
+            document.getElementById('upsEfficiency').value = draft.settings?.efficiency ?? 85;
+            document.getElementById('runtimeBatteryAh').value = draft.settings?.runtimeBatteryAh ?? '';
+            document.getElementById('forecastValue').value = draft.settings?.forecastValue ?? '';
+            document.getElementById('newDeviceGroupName').value = draft.newGroupName || '';
+            document.getElementById('pasteDevicesInput').value = draft.pasteText || '';
+            const curveDraft = draft.runtimeCurveDraft || {};
+            document.getElementById('runtimeCurveModel').value = runtimeCurve ? runtimeCurve.model : (curveDraft.model || '');
+            document.getElementById('runtimeCurveBatteryConfig').value = runtimeCurve ? runtimeCurve.batteryConfig : (curveDraft.batteryConfig || '');
+            document.getElementById('runtimeCurveSource').value = runtimeCurve ? runtimeCurve.source : (curveDraft.source || '');
+            document.getElementById('runtimeCurveConditions').value = runtimeCurve ? runtimeCurve.conditions : (curveDraft.conditions || '');
+            document.getElementById('deviceList').innerHTML = '';
+            deviceIdCounter = 0;
+            const draftDevices = Array.isArray(draft.devices) && draft.devices.length ? draft.devices : [{}];
+            draftDevices.forEach(device => {
+                addDevice(device.groupId || '');
+                const card = document.getElementById(`device-${deviceIdCounter}`);
+                if (!card) return;
+                card.querySelector('.device-name').value = device.name ?? '';
+                card.querySelector('.device-quantity').value = device.quantity ?? '';
+                card.querySelector('.device-load').value = device.load ?? '';
+                if (card.querySelector('.device-unit')) card.querySelector('.device-unit').value = device.unit ?? 'W';
+                card.querySelector('.device-plugs').value = device.plugs ?? '';
+                card.dataset.convertedFromVa = device.convertedFromVa || 'false';
+                restorePlugGroups(card, device.plugGroups, device.plugs);
+                updateDeviceLoadLabel(card);
+            });
+            setMode(currentMode, true);
+            setForecastUnit(draft.settings?.forecastUnit === 'W' ? 'W' : '%');
+            renderDeviceGroups();
+            syncDeviceGroupControls();
+            layoutDeviceList();
+            setDeviceView(deviceView);
+            updateRuntimeSourceControls();
+            updateTotalLoad();
+            if (currentStep >= 2) calculateBatteryAh();
+            showStep(currentStep);
+            recalculateVisibleResults();
+            if (runtimeBatteryWasAutoFilled) syncRuntimeBatteryAh();
+            restoringDraft = false;
+            if (undoStack.length) rememberUndoBaseline();
+        }
+
+        function restorePlugGroups(card, plugGroups, plugs) {
+            card.querySelector('.device-plugs').value = plugs ?? '';
+            const saved = Array.isArray(plugGroups) ? plugGroups : [];
+            card.querySelectorAll('.device-plug-group').forEach(input => {
+                const match = saved.find(group => (group.connector || '') === (input.dataset.connector || ''));
+                if (match) input.value = match.count ?? '';
+                else if (!saved.length && !input.dataset.connector) input.value = plugs ?? '';
+                input.dataset.previous = input.value;
+            });
+            updatePlugGroupFeedback(card);
+        }
+
+        function pushUndoSnapshot() {
+            if (restoringDraft) return;
+            undoStack.push(captureDraft());
+            if (undoStack.length > 20) undoStack.shift();
+            updateUndoButton();
+        }
+
+        function rememberUndoBaseline() {
+            undoBaseline = undoStack.length ? draftFingerprint() : '';
+            updateUndoButton();
+        }
+
+        function undoAvailable() {
+            return undoStack.length > 0 && (!undoBaseline || draftFingerprint() === undoBaseline);
+        }
+
+        function updateUndoButton() {
+            const button = document.getElementById('undoButton');
+            if (button) button.disabled = !undoAvailable();
+        }
+
+        function clearUndoHistory() {
+            undoStack = [];
+            undoBaseline = '';
+            updateUndoButton();
+        }
+
+        function noteUserEdit() {
+            if (restoringDraft || undoRestoring || undoNotesSuspended || !undoStack.length) return;
+            if (undoBaseline && draftFingerprint() !== undoBaseline) clearUndoHistory();
+            else updateUndoButton();
+        }
+
+        function undoLastDestructiveAction() {
+            if (!undoAvailable()) {
+                if (undoStack.length) clearUndoHistory();
+                return;
+            }
+            const draft = undoStack.pop();
+            updateUndoButton();
+            if (!draft) return;
+            undoRestoring = true;
+            restoreDraft(draft);
+            undoRestoring = false;
+            rememberUndoBaseline();
+            scheduleAutosave();
+        }
+
+        function syncPasteTargetGroup() {
+            const wrap = document.getElementById('pasteTargetGroupWrap');
+            const select = document.getElementById('pasteTargetGroup');
+            if (!wrap || !select) return;
+            wrap.classList.toggle('hidden', !groups.length);
+            const previous = select.value;
+            select.replaceChildren();
+            groups.forEach(group => {
+                const option = document.createElement('option');
+                option.value = group.id;
+                option.textContent = group.name;
+                select.append(option);
+            });
+            if (groups.some(group => group.id === previous)) select.value = previous;
+        }
+
+        function syncTableAddDeviceBar() {
+            const bar = document.getElementById('tableAddDeviceBar');
+            if (!bar) return;
+            bar.replaceChildren();
+            const show = deviceView === 'table';
+            bar.classList.toggle('hidden', !show);
+            if (!show) return;
+            if (!groups.length) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'min-h-[44px] px-4 py-2 border-2 border-dashed border-primary-300 text-primary-600 rounded-xl';
+                button.textContent = 'เพิ่มอุปกรณ์';
+                button.addEventListener('click', () => { addDevice(); refreshDeviceTableIfVisible(); });
+                bar.append(button);
+                return;
+            }
+            groups.forEach(group => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'min-h-[44px] mr-2 mb-2 px-4 py-2 border-2 border-dashed border-primary-300 text-primary-600 rounded-xl';
+                button.textContent = `เพิ่มอุปกรณ์ในกลุ่ม ${group.name}`;
+                button.addEventListener('click', () => { addDevice(group.id); refreshDeviceTableIfVisible(); });
+                bar.append(button);
+            });
+        }
+
+        function layoutDeviceList() {
+            const list = document.getElementById('deviceList');
+            const addButton = document.getElementById('addDeviceBtn');
+            const bulkBar = document.getElementById('bulkMoveBar');
+            if (!list) return;
+            const cards = [...document.querySelectorAll('.device-card')];
+            syncPasteTargetGroup();
+            syncTableAddDeviceBar();
+            if (!groups.length) {
+                list.replaceChildren(...cards);
+                if (addButton) addButton.classList.remove('hidden');
+                if (bulkBar) bulkBar.classList.add('hidden');
+                cards.forEach(card => card.querySelector('.device-select')?.closest('div')?.remove());
+                return;
+            }
+            if (addButton) addButton.classList.add('hidden');
+            if (bulkBar) bulkBar.classList.remove('hidden');
+            cards.forEach(card => {
+                if (card.querySelector('.device-select')) return;
+                const wrap = document.createElement('div');
+                wrap.className = 'md:col-span-1';
+                wrap.innerHTML = `<label class="block text-gray-600 text-sm mb-1">เลือก</label><input type="checkbox" class="device-select min-h-[44px]" aria-label="เลือกอุปกรณ์">`;
+                card.querySelector('.device-fields')?.append(wrap);
+            });
+            const select = document.getElementById('bulkMoveGroupSelect');
+            if (select) {
+                const previous = select.value;
+                select.replaceChildren();
+                groups.forEach(group => {
+                    const option = document.createElement('option');
+                    option.value = group.id;
+                    option.textContent = group.name;
+                    select.append(option);
+                });
+                if (groups.some(group => group.id === previous)) select.value = previous;
+            }
+            const grouped = currentGroupedBreakdownSafe();
+            const fragment = document.createDocumentFragment();
+            groups.forEach(group => {
+                const block = document.createElement('section');
+                block.className = 'device-group-block space-y-3';
+                const heading = document.createElement('h3');
+                const load = grouped.groups.find(item => item.id === group.id);
+                heading.textContent = load && load.totalLoad > 0
+                    ? `${group.name} · ${load.totalLoad} W`
+                    : `${group.name} · ยังไม่มีโหลด`;
+                block.append(heading);
+                cards.filter(card => (card.querySelector('.device-group')?.value || '') === group.id)
+                    .forEach(card => block.append(card));
+                const add = document.createElement('button');
+                add.type = 'button';
+                add.className = 'w-full py-2 border-2 border-dashed border-primary-300 text-primary-600 rounded-xl';
+                add.textContent = `เพิ่มอุปกรณ์ในกลุ่ม ${group.name}`;
+                add.addEventListener('click', () => addDevice(group.id));
+                block.append(add);
+                fragment.append(block);
+            });
+            const unassigned = cards.filter(card => !groups.some(group => group.id === (card.querySelector('.device-group')?.value || '')));
+            const unassignedBlock = document.createElement('section');
+            unassignedBlock.className = 'unassigned-block space-y-3';
+            const unassignedHeading = document.createElement('h3');
+            unassignedHeading.textContent = unassigned.length
+                ? `ยังไม่ได้เลือกกลุ่ม · ${unassigned.length} รายการ`
+                : 'ยังไม่ได้เลือกกลุ่ม';
+            unassignedBlock.append(unassignedHeading);
+            unassigned.forEach(card => unassignedBlock.append(card));
+            fragment.append(unassignedBlock);
+            list.replaceChildren(fragment);
+        }
+
+        function currentGroupedBreakdownSafe() {
+            const entered = [...document.querySelectorAll('.device-card')].map(card => {
+                const enteredDevice = {
+                    name: card.querySelector('.device-name')?.value || '',
+                    load: card.querySelector('.device-load')?.value || '',
+                    unit: card.querySelector('.device-unit')?.value || 'W',
+                    quantity: card.querySelector('.device-quantity')?.value || '1',
+                    plugs: card.querySelector('.device-plugs')?.value || '1',
+                };
+                const groupId = card.querySelector('.device-group')?.value || '';
+                if (groupId) enteredDevice.groupId = groupId;
+                return enteredDevice;
+            });
+            return UPScalculations.calculateGroupedLoadBreakdown(
+                entered,
+                groups,
+                document.getElementById('forecastValue')?.value || 0,
+                calculatedData.forecastUnit || '%',
+            );
+        }
+
+        function setDeviceView(view) {
+            deviceView = view === 'table' ? 'table' : 'cards';
+            document.getElementById('deviceViewCardsBtn')?.setAttribute('aria-pressed', String(deviceView === 'cards'));
+            document.getElementById('deviceViewTableBtn')?.setAttribute('aria-pressed', String(deviceView === 'table'));
+            const cardsBtn = document.getElementById('deviceViewCardsBtn');
+            const tableBtn = document.getElementById('deviceViewTableBtn');
+            [[cardsBtn, deviceView === 'cards'], [tableBtn, deviceView === 'table']].forEach(([button, active]) => {
+                if (!button) return;
+                button.classList.toggle('bg-primary-600', active);
+                button.classList.toggle('text-white', active);
+                button.classList.toggle('bg-slate-200', !active);
+                button.classList.toggle('text-slate-800', !active);
+            });
+            document.getElementById('deviceList')?.classList.toggle('hidden', deviceView === 'table');
+            document.getElementById('deviceTableView')?.classList.toggle('hidden', deviceView !== 'table');
+            if (deviceView === 'table') renderDeviceTable();
+            syncTableAddDeviceBar();
+            refreshDeviceTableIfVisible();
+            updateUndoButton();
+            scheduleAutosave();
+        }
+
+        function renderDeviceTable() {
+            const container = document.getElementById('deviceTableView');
+            if (!container) return;
+            const cards = [...document.querySelectorAll('.device-card')];
+            const table = document.createElement('table');
+            table.className = 'device-table';
+            table.innerHTML = `<thead><tr>
+                ${groups.length ? '<th>เลือก</th>' : ''}
+                <th>ชื่อ</th><th>จำนวน</th><th>กำลังไฟ</th>
+                <th class="enterprise-only">หน่วย</th><th class="enterprise-only">ปลั๊ก</th>
+                ${groups.length ? '<th>กลุ่ม</th>' : ''}
+                <th>จัดการ</th>
+            </tr></thead>`;
+            const body = document.createElement('tbody');
+            cards.forEach(card => {
+                const id = card.id.replace('device-', '');
+                const row = document.createElement('tr');
+                const fields = [
+                    groups.length ? `<td><input type="checkbox" class="device-table-select" data-device-id="${id}" ${card.querySelector('.device-select')?.checked ? 'checked' : ''}></td>` : '',
+                    `<td><input data-device-id="${id}" data-field="name" value="${escapeHtml(card.querySelector('.device-name').value)}"></td>`,
+                    `<td><input data-device-id="${id}" data-field="quantity" value="${escapeHtml(card.querySelector('.device-quantity').value)}"></td>`,
+                    `<td><input data-device-id="${id}" data-field="load" value="${escapeHtml(card.querySelector('.device-load').value)}"></td>`,
+                    `<td class="enterprise-only"><select data-device-id="${id}" data-field="unit"><option value="W">W</option><option value="VA">VA</option></select></td>`,
+                    `<td class="enterprise-only"><input data-device-id="${id}" data-field="plugs" value="${escapeHtml(card.querySelector('.device-plugs').value)}"></td>`,
+                    groups.length ? `<td><select data-device-id="${id}" data-field="group">${groups.map(group => `<option value="${escapeHtml(group.id)}">${escapeHtml(group.name)}</option>`).join('')}<option value="">ยังไม่ได้เลือกกลุ่ม</option></select></td>` : '',
+                    `<td><button type="button" data-duplicate="${id}">สำเนา</button> <button type="button" data-remove="${id}">ลบ</button></td>`,
+                ];
+                row.innerHTML = fields.join('');
+                const unit = row.querySelector('[data-field="unit"]');
+                if (unit) unit.value = card.querySelector('.device-unit')?.value || 'W';
+                const group = row.querySelector('[data-field="group"]');
+                if (group) group.value = card.querySelector('.device-group')?.value || '';
+                body.append(row);
+            });
+            table.append(body);
+            container.replaceChildren(table);
+            container.querySelectorAll('[data-field]').forEach(input => {
+                input.addEventListener('input', () => syncTableFieldToCard(input));
+                input.addEventListener('change', () => syncTableFieldToCard(input));
+            });
+            container.querySelectorAll('.device-table-select').forEach(box => {
+                box.addEventListener('change', () => {
+                    const card = document.getElementById(`device-${box.dataset.deviceId}`);
+                    const select = card?.querySelector('.device-select');
+                    if (select) select.checked = box.checked;
+                });
+            });
+            container.querySelectorAll('[data-duplicate]').forEach(button => {
+                button.addEventListener('click', () => duplicateDevice(button.dataset.duplicate));
+            });
+            container.querySelectorAll('[data-remove]').forEach(button => {
+                button.addEventListener('click', () => removeDevice(button.dataset.remove));
+            });
+        }
+
+        function syncTableFieldToCard(input) {
+            const card = document.getElementById(`device-${input.dataset.deviceId}`);
+            if (!card) return;
+            const field = input.dataset.field;
+            if (field === 'name') card.querySelector('.device-name').value = input.value;
+            if (field === 'quantity') card.querySelector('.device-quantity').value = input.value;
+            if (field === 'load') card.querySelector('.device-load').value = input.value;
+            if (field === 'unit' && card.querySelector('.device-unit')) card.querySelector('.device-unit').value = input.value;
+            if (field === 'plugs') {
+                card.querySelector('.device-plugs').value = input.value;
+                handleTotalPlugsInput(card.querySelector('.device-plugs'));
+                return;
+            }
+            if (field === 'group' && card.querySelector('.device-group')) {
+                card.querySelector('.device-group').value = input.value;
+                layoutDeviceList();
+            }
+            updateTotalLoad();
+        }
+
+        function duplicateDevice(id) {
+            const card = document.getElementById(`device-${id}`);
+            if (!card) return;
+            if (document.querySelectorAll('.device-card').length >= UPScalculations.MAX_DEVICES) {
+                const notice = document.getElementById('deviceLimitNotice');
+                notice.textContent = `เพิ่มได้สูงสุด ${UPScalculations.MAX_DEVICES} รายการ เพื่อให้หน้าจอยังตอบสนองได้ดี`;
+                notice.classList.remove('hidden');
+                return;
+            }
+            const beforeCount = document.querySelectorAll('.device-card').length;
+            addDevice(card.querySelector('.device-group')?.value || '');
+            if (document.querySelectorAll('.device-card').length !== beforeCount + 1) return;
+            const copy = document.getElementById(`device-${deviceIdCounter}`);
+            if (!copy) return;
+            copy.querySelector('.device-name').value = card.querySelector('.device-name').value;
+            copy.querySelector('.device-quantity').value = card.querySelector('.device-quantity').value;
+            copy.querySelector('.device-load').value = card.querySelector('.device-load').value;
+            if (copy.querySelector('.device-unit')) copy.querySelector('.device-unit').value = card.querySelector('.device-unit')?.value || 'W';
+            copy.querySelector('.device-plugs').value = card.querySelector('.device-plugs').value;
+            initializePlugGroups(copy, readPlugGroups(card));
+            updateDeviceLoadLabel(copy);
+            layoutDeviceList();
+            updateTotalLoad();
+            refreshDeviceTableIfVisible();
+            noteUserEdit();
+        }
+
+        function moveSelectedDevicesToGroup() {
+            const groupId = document.getElementById('bulkMoveGroupSelect')?.value;
+            if (!groupId) return;
+            pushUndoSnapshot();
+            document.querySelectorAll('.device-card').forEach(card => {
+                if (card.querySelector('.device-select')?.checked && card.querySelector('.device-group')) {
+                    card.querySelector('.device-group').value = groupId;
+                }
+            });
+            layoutDeviceList();
+            updateTotalLoad();
+            rememberUndoBaseline();
+        }
+
+        function isUntouchedStarterDevice() {
+            const cards = [...document.querySelectorAll('.device-card')];
+            if (cards.length !== 1) return false;
+            const card = cards[0];
+            return !(card.querySelector('.device-name')?.value || '').trim()
+                && !(card.querySelector('.device-load')?.value || '').trim();
+        }
+
+        function addPastedDevices() {
+            const text = document.getElementById('pasteDevicesInput')?.value || '';
+            const replaceStarter = isUntouchedStarterDevice();
+            const parsed = UPScalculations.parsePastedDevices(text, {
+                groups,
+                existingCount: replaceStarter ? 0 : document.querySelectorAll('.device-card').length,
+                defaultGroupId: document.getElementById('pasteTargetGroup')?.value || groups[0]?.id || '',
+                mode: currentMode,
+            });
+            if (replaceStarter && parsed.accepted.length) {
+                document.getElementById('deviceList').innerHTML = '';
+            }
+            parsed.accepted.forEach(device => {
+                addDevice(device.groupId || '');
+                const card = document.getElementById(`device-${deviceIdCounter}`);
+                if (!card) return;
+                card.querySelector('.device-name').value = device.name || '';
+                card.querySelector('.device-quantity').value = device.quantity;
+                card.querySelector('.device-load').value = device.load;
+                if (card.querySelector('.device-unit')) card.querySelector('.device-unit').value = device.unit || 'W';
+                card.querySelector('.device-plugs').value = device.plugs;
+                initializePlugGroups(card);
+                updateDeviceLoadLabel(card);
+            });
+            const status = document.getElementById('pasteDevicesStatus');
+            const rejectedText = parsed.rejected.map(item => `แถว ${item.row}: ${item.message}`).join(' · ');
+            if (status) {
+                status.textContent = parsed.accepted.length
+                    ? `เพิ่มแล้ว ${parsed.accepted.length} รายการ${rejectedText ? ` · ไม่ได้รับ: ${rejectedText}` : ''}`
+                    : (rejectedText || 'ไม่มีรายการที่เพิ่มได้');
+            }
+            layoutDeviceList();
+            updateTotalLoad();
+            refreshDeviceTableIfVisible();
+            noteUserEdit();
+        }
+
+        function renderSelectedGroupRuntimeChart() {
+            const group = groups.find(item => item.id === selectedRuntimeGroupId) || groups[0];
+            if (!group) return;
+            selectedRuntimeGroupId = group.id;
+            const grouped = currentGroupedBreakdown();
+            const breakdown = grouped.groups.find(item => item.id === group.id);
+            const settings = effectiveGroupSettings(group);
+            const requiredAh = groupRequiredAh(breakdown);
+            const batteryAh = group.runtimeBatteryAh === null || group.runtimeBatteryAh === undefined || group.runtimeBatteryAh === ''
+                ? requiredAh : group.runtimeBatteryAh;
+            const useCurve = currentMode === 'enterprise' && group.runtimeSource === 'manufacturer' && group.runtimeCurve;
+            if (!breakdown || !(breakdown.totalLoad > 0) || (!useCurve && !Number.isFinite(Number(batteryAh)))) {
+                document.getElementById('chartContainer')?.classList.add('hidden');
+                return;
+            }
+            const previousLoad = calculatedData.totalLoad;
+            calculatedData.totalLoad = breakdown.totalLoad;
+            generateChart(batteryAh, settings.voltage, settings.efficiency, Boolean(useCurve), group);
+            calculatedData.totalLoad = previousLoad;
+        }
+
+        function renderGroupCompareTable() {
+            const panel = document.getElementById('groupComparePanel');
+            const body = document.getElementById('groupCompareBody');
+            if (!panel || !body) return;
+            if (!groups.length) {
+                panel.classList.add('hidden');
+                body.replaceChildren();
+                return;
+            }
+            panel.classList.remove('hidden');
+            const specs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
+            body.replaceChildren();
+            specs.forEach(item => {
+                const row = document.createElement('tr');
+                const spec = item.spec;
+                row.innerHTML = `<td>${escapeHtml(item.groupName)}</td>
+                    <td>${spec.requiredWatts === null ? '—' : `${spec.requiredWatts} W`}</td>
+                    <td>${spec.screeningVa === null ? '—' : `${spec.screeningVa} VA`}</td>
+                    <td>${spec.batteryAh === null ? '—' : `${spec.batteryAh} Ah`}</td>
+                    <td>${spec.estimatedRuntimeMinutes === null ? '—' : `${formatRuntimeMinutes(spec.estimatedRuntimeMinutes)} นาที`}</td>`;
+                body.append(row);
+            });
+        }
+
+        async function copyAllGroupSpecs() {
+            const specs = UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput());
+            const siteName = (document.getElementById('siteName')?.value || '').trim();
+            const text = [siteName ? `ไซต์หรือลูกค้า: ${siteName}` : '', ...specs.map(item => item.spec.copyText)]
+                .filter(Boolean).join('\n\n');
+            const status = document.getElementById('copyAllGroupSpecsStatus');
+            try {
+                await navigator.clipboard.writeText(text);
+                if (status) status.textContent = 'คัดลอกสเปกทุกกลุ่มแล้ว';
+            } catch (_) {
+                const field = document.getElementById('groupUpsSpecPanels')?.querySelector('.group-ups-spec-copy');
+                if (field) {
+                    field.focus();
+                    field.select();
+                }
+                if (status) status.textContent = 'คัดลอกอัตโนมัติไม่ได้ กรุณาคัดลอกข้อความที่เลือกไว้';
+            }
+        }
+
+        function specTableHtml(spec) {
+            if (!spec || spec.status !== 'ready') return `<p>${escapeHtml(spec && spec.message ? spec.message : 'ยังคำนวณสเปกไม่ได้')}</p>`;
+            return `<table><tbody>${spec.rows.map(item => `<tr><th>${escapeHtml(item.label)}</th><td>${escapeHtml(item.value)}</td></tr>`).join('')}</tbody></table>`;
+        }
+
+        function printSiteReport() {
+            updateTotalLoad();
+            const report = document.getElementById('printReport');
+            if (!report) return;
+            if (!loadInputValid || !(calculatedData.totalLoad > 0) || (groups.length && devicesMissingGroupAssignment()) || groupOverrideIssue()) {
+                report.innerHTML = '<h1>รายงาน UPS Picker</h1><p>ยังพิมพ์รายงานไม่ได้ กรุณาแก้ข้อมูลโหลดและการตั้งค่าให้ถูกต้องก่อน</p>';
+                report.setAttribute('aria-hidden', 'false');
+                window.print();
+                return;
+            }
+            calculateBatteryAh();
+            if (!groups.length) syncRuntimeBatteryAh();
+            calculateRuntime();
+            const siteName = (document.getElementById('siteName')?.value || '').trim() || 'ไม่ได้ระบุชื่อไซต์';
+            const groupedSpecs = groups.length ? UPSSpec.buildGroupedUpsSearchSpecs(currentGroupedUpsSearchInput()) : [];
+            const single = groups.length ? null : UPSSpec.buildUpsSearchSpec(currentUpsSearchInput());
+            const deviceRows = [...document.querySelectorAll('.device-card')].map(card => {
+                const groupId = card.querySelector('.device-group')?.value || '';
+                const groupName = groups.find(group => group.id === groupId)?.name || (groups.length ? 'ยังไม่ได้เลือกกลุ่ม' : '');
+                return `<tr>
+                    <td>${escapeHtml(card.querySelector('.device-name').value || 'อุปกรณ์ไม่ระบุชื่อ')}</td>
+                    <td>${escapeHtml(card.querySelector('.device-quantity').value)}</td>
+                    <td>${escapeHtml(card.querySelector('.device-load').value)} ${escapeHtml(card.querySelector('.device-unit')?.value || 'W')}</td>
+                    <td>${escapeHtml(card.querySelector('.device-plugs').value)}</td>
+                    <td>${escapeHtml(groupName)}</td>
+                </tr>`;
+            }).join('');
+            const specBlocks = groups.length
+                ? groupedSpecs.map(item => `<h2>สเปกกลุ่ม ${escapeHtml(item.groupName)}</h2>${specTableHtml(item.spec)}`).join('')
+                : `<h2>สเปก UPS</h2>${specTableHtml(single)}`;
+            report.innerHTML = `
+                <h1>รายงาน UPS Picker</h1>
+                <p>ไซต์หรือลูกค้า: ${escapeHtml(siteName)}</p>
+                <p>โหมด: ${currentMode === 'enterprise' ? 'Enterprise' : 'พื้นฐาน'}</p>
+                <p>เวลาสำรองไซต์: ${escapeHtml(document.getElementById('backupTimeMin').value)} นาที · แรงดัน ${escapeHtml(String(calculatedData.voltage))} V · ประสิทธิภาพ ${escapeHtml(String(calculatedData.efficiency))}%</p>
+                <p>โหลดรวม: ${escapeHtml(String(calculatedData.totalLoad))} W</p>
+                ${groups.length ? `<h2>ค่าตั้งของแต่ละกลุ่ม</h2><ul>${groups.map(group => {
+                    const settings = effectiveGroupSettings(group);
+                    const forecast = group.forecastValue === undefined || group.forecastValue === ''
+                        ? 'ใช้ Forecast ของไซต์'
+                        : `Forecast ${escapeHtml(String(group.forecastValue))} ${group.forecastUnit === 'W' ? 'W' : '%'}`;
+                    return `<li>${escapeHtml(group.name)} · ${escapeHtml(String(settings.backupTime))} นาที · ${escapeHtml(String(settings.voltage))} V · ${forecast}</li>`;
+                }).join('')}</ul>` : ''}
+                <h2>รายการอุปกรณ์</h2>
+                <table><thead><tr><th>ชื่อ</th><th>จำนวน</th><th>กำลังไฟ</th><th>ปลั๊ก</th><th>กลุ่ม</th></tr></thead><tbody>${deviceRows}</tbody></table>
+                ${specBlocks}
+                <p>ค้นหารุ่นที่กำลัง W และ VA ไม่ต่ำกว่าค่าด้านบน มีเต้ารับพอ และสำรองไฟได้อย่างน้อยตามเวลาที่ต้องการ ตรวจพิกัดกับรุ่นจริงก่อนเลือก</p>
+            `;
+            report.setAttribute('aria-hidden', 'false');
+            window.print();
         }
     </script>
 </body>

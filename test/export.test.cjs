@@ -22,7 +22,7 @@ function exportFixture(showSaveFilePicker, devices = [{ name: 'Router ทดส�
         loadInputValid: true, updateTotalLoad() {},
         window: { showSaveFilePicker },
         document: {
-            getElementById(id) { return { value: values[id] }; },
+            getElementById(id) { return { value: values[id] ?? '' }; },
             createElement() {
                 const link = { style: {}, click() { events.push('download'); } };
                 anchors.push(link);

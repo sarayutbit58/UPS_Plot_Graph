@@ -251,12 +251,15 @@
             const runtimeCurveBatteryConfig = groupOwnsRuntime
                 ? (groupCurve ? groupCurve.batteryConfig : '')
                 : source.runtimeCurveBatteryConfig;
+            const backupTimeMin = finiteNumber(group.backupTime) ?? source.backupTimeMin;
+            const voltage = source.mode === 'basic' ? 12 : (finiteNumber(group.voltage) ?? source.voltage);
+            const runtimeVoltage = source.mode === 'basic' ? 12 : (finiteNumber(group.voltage) ?? source.runtimeVoltage);
             const sizing = UPScalculations.calculateGroupUpsSizing(breakdown, {
                 loadValid: source.loadValid !== false && grouped.site.valid,
-                backupTime: source.backupTimeMin,
-                voltage: source.voltage,
+                backupTime: backupTimeMin,
+                voltage,
                 efficiency: source.efficiency,
-                runtimeVoltage: source.runtimeVoltage,
+                runtimeVoltage,
                 runtimeEfficiency: source.runtimeEfficiency,
                 runtimeSource,
                 runtimeCurvePoints,
@@ -267,15 +270,15 @@
                 loadValid: sizing.loadValid,
                 totalLoadW: sizing.totalLoad,
                 totalPlugs: sizing.totalPlugs,
-                backupTimeMin: source.backupTimeMin,
+                backupTimeMin,
                 batteryAh: sizing.batteryAh,
-                voltage: source.voltage,
+                voltage,
                 efficiency: source.efficiency,
                 runtimeMinutes: sizing.runtimeMinutes,
                 runtimeSource,
                 forecastWatt: sizing.forecastWatt,
                 runtimeBatteryAh: sizing.runtimeBatteryAh,
-                runtimeVoltage: source.runtimeVoltage,
+                runtimeVoltage,
                 runtimeEfficiency: source.runtimeEfficiency,
                 runtimeCurveModel,
                 runtimeCurveBatteryConfig,
