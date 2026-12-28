@@ -880,6 +880,7 @@
                 splitWattForecast(inheriting, site.forecastWatt, inheritingLoad);
             }
         }
+        if (groupBreakdowns.some(group => !group.valid)) site.valid = false;
         if (anyForecastOverride && site.valid && groupBreakdowns.every(group => group.valid)) {
             const forecastMicro = groupBreakdowns.reduce((sum, group) => {
                 const part = wattsToMicroWatts(group.forecastWatt);
@@ -1245,8 +1246,35 @@
 
     function splitPastedRow(line) {
         if (line.includes('\t')) return line.split('\t').map(cell => cell.trim());
-        if (line.includes(',')) return line.split(',').map(cell => cell.trim());
-        return [line.trim()];
+        if (!line.includes(',')) return [line.trim()];
+        const cells = [];
+        let current = '';
+        let quoted = false;
+        for (let index = 0; index < line.length; index++) {
+            const character = line[index];
+            if (character === '"') {
+                if (quoted && line[index + 1] === '"') {
+                    current += '"';
+                    index++;
+                } else {
+                    quoted = !quoted;
+                }
+                continue;
+            }
+            if (character === ',' && !quoted) {
+                cells.push(current.trim());
+                current = '';
+                continue;
+            }
+            current += character;
+        }
+        cells.push(current.trim());
+        return cells;
+    }
+
+    function pastedRowLooksAmbiguous(line, cells) {
+        if (line.includes('\t') || line.includes('"')) return false;
+        return cells.length === 2 && /\d$/.test(cells[0]) && /^\d{3}$/.test(cells[1]);
     }
 
     function looksLikePasteHeader(cells) {
@@ -1259,6 +1287,7 @@
         const groups = Array.isArray(options.groups) ? options.groups : [];
         const existingCount = Number.isSafeInteger(options.existingCount) ? options.existingCount : 0;
         const defaultGroupId = typeof options.defaultGroupId === 'string' ? options.defaultGroupId : '';
+        const mode = options.mode === 'enterprise' ? 'enterprise' : 'basic';
         const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
         const accepted = [];
         const rejected = [];
@@ -1271,6 +1300,10 @@
         for (let index = start; index < lines.length; index++) {
             const rowNumber = index + 1;
             const cells = splitPastedRow(lines[index]);
+            if (pastedRowLooksAmbiguous(lines[index], cells)) {
+                rejected.push({ row: rowNumber, message: 'แถวนี้มีจุลภาคที่อ่านได้หลายแบบ กรุณาใช้แท็บหรือใส่เครื่องหมายคำพูด' });
+                continue;
+            }
             if (existingCount + accepted.length >= MAX_DEVICES) {
                 rejected.push({ row: rowNumber, message: `เพิ่มได้สูงสุด ${MAX_DEVICES} รายการ` });
                 continue;
@@ -1302,6 +1335,11 @@
                 unit = cells[3] || 'W';
                 plugs = cells[4] || '1';
                 groupName = cells[5] || '';
+            }
+            unit = String(unit || 'W').trim().toUpperCase();
+            if (mode !== 'enterprise' && unit === 'VA') {
+                rejected.push({ row: rowNumber, message: 'โหมดพื้นฐานรับเฉพาะหน่วย W' });
+                continue;
             }
             if (name.length > MAX_DEVICE_NAME_LENGTH) {
                 rejected.push({ row: rowNumber, message: `ชื่ออุปกรณ์ยาวเกิน ${MAX_DEVICE_NAME_LENGTH} ตัวอักษร` });
@@ -1340,6 +1378,13 @@
         try {
             const data = JSON.parse(text);
             if (!data || typeof data !== 'object' || Array.isArray(data) || data.kind !== 'ups-picker-draft') return null;
+            if (data.groups !== undefined && (!Array.isArray(data.groups) || data.groups.some(group => !group || typeof group !== 'object' || Array.isArray(group) || typeof group.id !== 'string' || typeof group.name !== 'string'))) {
+                return null;
+            }
+            if (data.devices !== undefined && !Array.isArray(data.devices)) return null;
+            if (Array.isArray(data.groups) && data.groups.some(group => group.runtimeCurve && (!Array.isArray(group.runtimeCurve.points) || group.runtimeCurve.points.length === 0))) {
+                return null;
+            }
             return data;
         } catch (_) {
             return null;
