@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const calculations = require('../calculations.js');
 
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
-const source = html.slice(html.indexOf('function plugGroupsMarkup('), html.indexOf('function addDevice()'));
+const source = html.slice(html.indexOf('function plugGroupsMarkup('), html.indexOf('function addDevice('));
 const context = vm.createContext({ UPScalculations: calculations, updateTotalLoad() {} });
 const ui = vm.runInContext(`${source}; ({ plugGroupsMarkup, readPlugGroups, initializePlugGroups,
     handleTotalPlugsInput, handlePlugGroupInput })`, context);

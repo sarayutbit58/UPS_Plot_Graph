@@ -407,7 +407,7 @@ test('import rejects unknown group ids, duplicate ids, empty names, and too many
     }), { name: 'InvalidImportDataError' });
     assert.throws(() => calculations.normalizeImportData({
         ...base,
-        version: '1.9',
+        version: '1.10',
     }), { name: 'InvalidImportDataError' });
 });
 
